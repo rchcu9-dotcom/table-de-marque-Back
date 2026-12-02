@@ -111,6 +111,8 @@ describe('toEquipeReferentielEntity — nomComplet', () => {
       updatedAt: raw.updatedAt,
       candidatureEnCours: true,
       nbCandidatures: 0,
+      // Colonne absente de la ligne brute → null (tirage des poules, critère d'équilibrage).
+      groupeRegional: null,
     });
   });
 

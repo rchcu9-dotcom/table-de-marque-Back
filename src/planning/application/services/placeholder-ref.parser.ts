@@ -29,3 +29,26 @@ export function parseGroupePlaceholder(ref: string): GroupePlaceholder | null {
   if (!match) return null;
   return { groupeId: Number(match[1]), rang: Number(match[2]) };
 }
+
+const EQUIPE_REF_PATTERN = /^ref:(\d+)$/;
+const EQUIPE_LIBRE_PATTERN = /^libre:(\d+)$/;
+
+export type EquipePlaceholder =
+  | { type: 'REFERENTIEL'; equipeRefId: number }
+  | { type: 'LIBRE'; placeId: number };
+
+/**
+ * Décompose une ref d'équipe réelle non synchronisée dans ta_equipes, posée
+ * par le tirage des poules : `ref:{equipeRefId}` (équipe du référentiel) ou
+ * `libre:{placeId}` (équipe libre). Ces côtés partent en EQUIPE_ID NULL avec
+ * un slot placeholder sans pouleCode ni numMatchSource : le résolveur
+ * automatique les ignore, la synchronisation de la saison (feature 4) les
+ * résout. Retourne `null` pour toute autre forme.
+ */
+export function parseEquipePlaceholder(ref: string): EquipePlaceholder | null {
+  const r = EQUIPE_REF_PATTERN.exec(ref);
+  if (r) return { type: 'REFERENTIEL', equipeRefId: Number(r[1]) };
+  const l = EQUIPE_LIBRE_PATTERN.exec(ref);
+  if (l) return { type: 'LIBRE', placeId: Number(l[1]) };
+  return null;
+}

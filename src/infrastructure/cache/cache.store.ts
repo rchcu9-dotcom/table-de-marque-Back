@@ -18,4 +18,9 @@ export class CacheStore {
   entries() {
     return this.store.entries();
   }
+
+  /** Vide tout le cache (bascule de saison des TA_*, cf. TaCacheInvalidator). */
+  clear() {
+    this.store.clear();
+  }
 }

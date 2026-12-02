@@ -20,9 +20,20 @@ function makeEditionRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function makePrisma(edition: unknown = makeEditionRow()) {
+const TYPES_PENALITE = [
+  { code: 'mineure', libelle: 'Mineure', dureeMinutesDefaut: 2, actif: true },
+  { code: 'majeure', libelle: 'Majeure', dureeMinutesDefaut: 5, actif: true },
+  { code: 'meconduite', libelle: 'Méconduite', dureeMinutesDefaut: 10, actif: true },
+];
+
+function makePrisma(
+  edition: unknown = makeEditionRow(),
+  reglages: { typePenaliteCode: string; dureeSecondes: number }[] = [],
+) {
   return {
     inscEdition: { findUnique: jest.fn().mockResolvedValue(edition) },
+    matchTypePenalite: { findMany: jest.fn().mockResolvedValue(TYPES_PENALITE) },
+    matchTypePenaliteEdition: { findMany: jest.fn().mockResolvedValue(reglages) },
   };
 }
 
@@ -73,5 +84,54 @@ describe('GetParametresSportifsUseCase', () => {
     const useCase = new GetParametresSportifsUseCase(prisma as any);
     await useCase.execute(42);
     expect(prisma.inscEdition.findUnique).toHaveBeenCalledWith({ where: { id: 42 } });
+  });
+
+  // docs/specs/tdm-saisie-ergonomique-et-controles.md §2.3
+  describe('dureesPenaliteSecondes', () => {
+    it("sans réglage de l'édition : défaut de chaque type actif (× 60)", async () => {
+      const prisma = makePrisma();
+      const result = await new GetParametresSportifsUseCase(prisma as any).execute(1);
+
+      expect(result.dureesPenaliteSecondes).toEqual({ mineure: 120, majeure: 300, meconduite: 600 });
+      expect(prisma.matchTypePenalite.findMany).toHaveBeenCalledWith({
+        where: { actif: true },
+        orderBy: { dureeMinutesDefaut: 'asc' },
+      });
+      expect(prisma.matchTypePenaliteEdition.findMany).toHaveBeenCalledWith({ where: { editionId: 1 } });
+    });
+
+    it("réglage de l'édition prioritaire (mineure U11 = 60 s), autres types par défaut", async () => {
+      const prisma = makePrisma(makeEditionRow(), [{ typePenaliteCode: 'mineure', dureeSecondes: 60 }]);
+      const result = await new GetParametresSportifsUseCase(prisma as any).execute(1);
+      expect(result.dureesPenaliteSecondes).toEqual({ mineure: 60, majeure: 300, meconduite: 600 });
+    });
+
+    it('un réglage pour un type devenu inactif est ignoré', async () => {
+      const prisma = makePrisma(makeEditionRow(), [{ typePenaliteCode: 'ancien', dureeSecondes: 90 }]);
+      const result = await new GetParametresSportifsUseCase(prisma as any).execute(1);
+      expect(result.dureesPenaliteSecondes).not.toHaveProperty('ancien');
+    });
+  });
+});
+
+describe('GetParametresSportifsUseCase — ordonnancement sur la patinoire (O13)', () => {
+  it('colonnes absentes ou nulles : N null, pas de surfaçage avant finale, délai null', async () => {
+    const result = await new GetParametresSportifsUseCase(makePrisma() as any).execute(1);
+    expect(result.surfacageTousLesNMatchs).toBeNull();
+    expect(result.surfacageAvantFinale).toBe(false);
+    expect(result.delaiClotureClassementMin).toBeNull();
+  });
+
+  it('reporte les valeurs 2027 (N = 4, avant finale, délai 43)', async () => {
+    const result = await new GetParametresSportifsUseCase(
+      makePrisma(
+        makeEditionRow({ surfacageTousLesNMatchs: 4, surfacageAvantFinale: true, delaiClotureClassementMin: 43 }),
+      ) as any,
+    ).execute(1);
+    expect(result).toMatchObject({
+      surfacageTousLesNMatchs: 4,
+      surfacageAvantFinale: true,
+      delaiClotureClassementMin: 43,
+    });
   });
 });

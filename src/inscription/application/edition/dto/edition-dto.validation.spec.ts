@@ -66,3 +66,29 @@ describe('CreateEditionDto (ValidationPipe global)', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 });
+
+// CA7 (spec cloture-2, C11) : seules publier-planning / depublier-planning
+// modifient affichagePlanningPublic ; PATCH et création le refusent.
+describe('affichagePlanningPublic hors des routes de publication', () => {
+  it.each([true, false])(
+    'rejette (400) un PATCH contenant affichagePlanningPublic = %s',
+    async (valeur) => {
+      const erreur = await pipe
+        .transform({ nom: 'X', affichagePlanningPublic: valeur }, transformer(UpdateEditionDto))
+        .catch((e: unknown) => e);
+      expect(erreur).toBeInstanceOf(BadRequestException);
+      expect(JSON.stringify((erreur as BadRequestException).getResponse())).toContain(
+        'affichagePlanningPublic',
+      );
+    },
+  );
+
+  it('rejette (400) une création contenant affichagePlanningPublic', async () => {
+    await expect(
+      pipe.transform(
+        { nom: 'RCHC', categorie: 'U11', annee: 2027, affichagePlanningPublic: true },
+        transformer(CreateEditionDto),
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});

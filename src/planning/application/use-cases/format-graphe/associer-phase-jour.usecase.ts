@@ -21,7 +21,7 @@ export class AssocierPhaseJourUseCase {
   ): Promise<void> {
     // Formule sportive figée au lancement du tournoi (404 si l'édition n'existe pas).
     await this.editionVerrou.assertFormuleSportiveModifiable(editionId);
-    await this.repo.associerPhaseJour(phaseId, dto.editionJourId);
+    await this.repo.associerPhaseJour(phaseId, dto.editionJourId, dto.nbTours);
     await this.repo.marquerModifieManuellement(editionId);
   }
 }

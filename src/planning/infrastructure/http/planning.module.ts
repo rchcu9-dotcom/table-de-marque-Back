@@ -46,9 +46,17 @@ import { GetCreneauxActiviteUseCase } from '../../application/use-cases/creneau-
 import { CreerCreneauActiviteUseCase } from '../../application/use-cases/creneau-activite/creer-creneau-activite.usecase';
 import { ModifierCreneauActiviteUseCase } from '../../application/use-cases/creneau-activite/modifier-creneau-activite.usecase';
 import { SupprimerCreneauActiviteUseCase } from '../../application/use-cases/creneau-activite/supprimer-creneau-activite.usecase';
+import { GenererGrilleCreneauxUseCase } from '../../application/use-cases/creneau-activite/generer-grille-creneaux.usecase';
 import { SimulerPlanningUseCase } from '../../application/use-cases/simuler-planning.usecase';
 import { ExporterSimulationUseCase } from '../../application/use-cases/exporter-simulation.usecase';
+import { ImporterSimulationUseCase } from '../../application/use-cases/importer-simulation.usecase';
 import { AjusterSimulationUseCase } from '../../application/use-cases/ajuster-simulation.usecase';
+import { AjusterActiviteSimulationUseCase } from '../../application/use-cases/ajuster-activite-simulation.usecase';
+import { AnnulerAjustementSimulationUseCase } from '../../application/use-cases/annuler-ajustement-simulation.usecase';
+import { ReverificationAjustementService } from '../../application/services/reverification-ajustement.service';
+import { SuggestionsCorrectionService } from '../../application/services/suggestions-correction.service';
+import { GetSuggestionsCorrectionUseCase } from '../../application/use-cases/get-suggestions-correction.usecase';
+import { ReplacerActivitesEquipeUseCase } from '../../application/use-cases/replacer-activites-equipe.usecase';
 import { ConfirmerPlanningUseCase } from '../../application/use-cases/confirmer-planning.usecase';
 import { GetVerificationPlanningUseCase } from '../../application/use-cases/get-verification-planning.usecase';
 import { GetPlaceholdersUseCase } from '../../application/use-cases/get-placeholders.usecase';
@@ -69,7 +77,36 @@ import { MarquerEliminieUseCase } from '../../application/use-cases/format-graph
 import { ReinitialiserLienUseCase } from '../../application/use-cases/format-graphe/reinitialiser-lien.usecase';
 import { AssocierPhaseJourUseCase } from '../../application/use-cases/format-graphe/associer-phase-jour.usecase';
 import { DissocierPhaseJourUseCase } from '../../application/use-cases/format-graphe/dissocier-phase-jour.usecase';
+import { ModifierToursPhaseJourUseCase } from '../../application/use-cases/format-graphe/modifier-tours-phase-jour.usecase';
 import { GenererPresetUseCase } from '../../application/use-cases/format-graphe/generer-preset.usecase';
+import { GetEquipesCandidatesUseCase } from '../../application/use-cases/affectation/get-equipes-candidates.usecase';
+import { AffecterEquipePlaceUseCase } from '../../application/use-cases/affectation/affecter-equipe-place.usecase';
+import { EnregistrerAffectationsUseCase } from '../../application/use-cases/affectation/enregistrer-affectations.usecase';
+import { ProposerAffectationsUseCase } from '../../application/use-cases/affectation/proposer-affectations.usecase';
+import { AffectationValidationService } from '../../application/services/affectation-validation.service';
+import { CacheModule } from '@/infrastructure/cache/cache.module';
+import { SaisonTaController } from './saison-ta.controller';
+import { PrismaSaisonTaRepository } from '../persistence/prisma-saison-ta.repository';
+import { PrismaBasculeSaisonRepository } from '../persistence/prisma-bascule-saison.repository';
+import { TaCacheInvalidatorAdapter } from '../cache/ta-cache-invalidator.adapter';
+import { SaisonTaRepository } from '../../domain/repositories/saison-ta.repository';
+import { BasculeSaisonRepository } from '../../domain/repositories/bascule-saison.repository';
+import { TaCacheInvalidator } from '../../domain/repositories/ta-cache-invalidator';
+import { SaisonTaGuardService } from '../../application/services/saison-ta-guard.service';
+import { ResoudreSlotsEquipesService } from '../../application/services/resoudre-slots-equipes.service';
+import { GetEtatSaisonUseCase } from '../../application/use-cases/saison/get-etat-saison.usecase';
+import { DemarrerBasculeUseCase } from '../../application/use-cases/saison/demarrer-bascule.usecase';
+import { TelechargerDumpBasculeUseCase } from '../../application/use-cases/saison/telecharger-dump-bascule.usecase';
+import { PurgerSaisonUseCase } from '../../application/use-cases/saison/purger-saison.usecase';
+import { SynchroniserEquipesUseCase } from '../../application/use-cases/saison/synchroniser-equipes.usecase';
+import { AbandonnerBasculeUseCase } from '../../application/use-cases/saison/abandonner-bascule.usecase';
+import { GetJournalBasculesUseCase } from '../../application/use-cases/saison/get-journal-bascules.usecase';
+import { SynchroniserRostersService } from '../../application/services/synchroniser-rosters.service';
+import { ClotureController } from './cloture.controller';
+import { EtatClotureService } from '../../application/services/etat-cloture.service';
+import { PublierPlanningUseCase } from '../../application/use-cases/cloture/publier-planning.usecase';
+import { DepublierPlanningUseCase } from '../../application/use-cases/cloture/depublier-planning.usecase';
+import { LancerTournoiUseCase } from '../../application/use-cases/cloture/lancer-tournoi.usecase';
 
 @Module({
   imports: [
@@ -77,12 +114,17 @@ import { GenererPresetUseCase } from '../../application/use-cases/format-graphe/
     InscriptionModule,
     PersistenceModule,
     TableDeMarqueModule,
+    // Invalidation du cache public après la bascule de saison (B10).
+    CacheModule,
   ],
   controllers: [
     ParametresSportifsController,
     PlanningController,
     PlaceholdersController,
     FormatGrapheController,
+    SaisonTaController,
+    // Check-list de clôture, publication du planning, lancement (spec cloture-2).
+    ClotureController,
   ],
   providers: [
     { provide: PlanningPrismaService, useExisting: PrismaService },
@@ -119,6 +161,8 @@ import { GenererPresetUseCase } from '../../application/use-cases/format-graphe/
     PlacementActivitesService,
     VerificationPlanningService,
     PlanningSimulationCacheService,
+    ReverificationAjustementService,
+    SuggestionsCorrectionService,
     PlanningPlaceholderResolverService,
     PlanningPlaceholderResolverListener,
     GetParametresSportifsUseCase,
@@ -134,9 +178,15 @@ import { GenererPresetUseCase } from '../../application/use-cases/format-graphe/
     CreerCreneauActiviteUseCase,
     ModifierCreneauActiviteUseCase,
     SupprimerCreneauActiviteUseCase,
+    GenererGrilleCreneauxUseCase,
     SimulerPlanningUseCase,
     ExporterSimulationUseCase,
+    ImporterSimulationUseCase,
     AjusterSimulationUseCase,
+    AjusterActiviteSimulationUseCase,
+    AnnulerAjustementSimulationUseCase,
+    GetSuggestionsCorrectionUseCase,
+    ReplacerActivitesEquipeUseCase,
     ConfirmerPlanningUseCase,
     GetVerificationPlanningUseCase,
     GetPlaceholdersUseCase,
@@ -157,7 +207,44 @@ import { GenererPresetUseCase } from '../../application/use-cases/format-graphe/
     ReinitialiserLienUseCase,
     AssocierPhaseJourUseCase,
     DissocierPhaseJourUseCase,
+    ModifierToursPhaseJourUseCase,
     GenererPresetUseCase,
+    GetEquipesCandidatesUseCase,
+    AffecterEquipePlaceUseCase,
+    EnregistrerAffectationsUseCase,
+    ProposerAffectationsUseCase,
+    AffectationValidationService,
+    // Garde-fou et bascule de saison des TA_* (planning-confirmation-garde-fou-changement-saison).
+    { provide: SaisonTaRepository, useClass: PrismaSaisonTaRepository },
+    {
+      provide: BasculeSaisonRepository,
+      useClass: PrismaBasculeSaisonRepository,
+    },
+    { provide: TaCacheInvalidator, useClass: TaCacheInvalidatorAdapter },
+    SaisonTaGuardService,
+    ResoudreSlotsEquipesService,
+    GetEtatSaisonUseCase,
+    DemarrerBasculeUseCase,
+    TelechargerDumpBasculeUseCase,
+    PurgerSaisonUseCase,
+    SynchroniserEquipesUseCase,
+    AbandonnerBasculeUseCase,
+    GetJournalBasculesUseCase,
+    SynchroniserRostersService,
+    EtatClotureService,
+    PublierPlanningUseCase,
+    DepublierPlanningUseCase,
+    LancerTournoiUseCase,
+  ],
+  // Exportés pour TableDeMarqueValidationModule (validation / réouverture d'un résultat,
+  // spec tdm-validation-resultat-et-impact, ADR-007) : résolution et dé-résolution des places.
+  // SynchroniserRostersService : publication / lancement (spec cloture-1, J10).
+  exports: [
+    PlanningPrismaService,
+    PlanningPlaceholderResolverService,
+    PLANNING_MATCH_SLOT_REPOSITORY,
+    PLANNING_MATCH_WRITER,
+    SynchroniserRostersService,
   ],
 })
 export class PlanningModule {}

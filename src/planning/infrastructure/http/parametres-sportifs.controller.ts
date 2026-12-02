@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
   ParseIntPipe,
   Post,
@@ -27,6 +28,8 @@ import { UpdateParametresSportifsDto } from '../../application/dto/update-parame
 import { UpsertJourDto } from '../../application/dto/upsert-jour.dto';
 import { UpsertActiviteCatalogueDto } from '../../application/dto/upsert-activite-catalogue.dto';
 import { UpsertCreneauActiviteDto } from '../../application/dto/upsert-creneau-activite.dto';
+import { GenererGrilleCreneauxUseCase } from '../../application/use-cases/creneau-activite/generer-grille-creneaux.usecase';
+import { GenererGrilleCreneauxDto } from '../../application/dto/generer-grille-creneaux.dto';
 
 @Controller('parametres-sportifs')
 @Roles('ORGANISATEUR')
@@ -45,6 +48,7 @@ export class ParametresSportifsController {
     private readonly creerCreneauActivite: CreerCreneauActiviteUseCase,
     private readonly modifierCreneauActivite: ModifierCreneauActiviteUseCase,
     private readonly supprimerCreneauActivite: SupprimerCreneauActiviteUseCase,
+    private readonly genererGrilleCreneaux: GenererGrilleCreneauxUseCase,
   ) {}
 
   @Get(':editionId')
@@ -139,6 +143,26 @@ export class ParametresSportifsController {
   ) {
     assertApiWritable();
     return this.creerCreneauActivite.execute(editionId, dto);
+  }
+
+  // Grille de créneaux (spec planning-generation-grille-creneaux-activite) :
+  // aperçu sans écriture, puis génération (409 si la formule est figée).
+  @Post(':editionId/creneaux-activite/grille/apercu')
+  @HttpCode(200)
+  apercuGrille(
+    @Param('editionId', ParseIntPipe) editionId: number,
+    @Body() dto: GenererGrilleCreneauxDto,
+  ) {
+    return this.genererGrilleCreneaux.apercu(editionId, dto);
+  }
+
+  @Post(':editionId/creneaux-activite/grille')
+  genererGrille(
+    @Param('editionId', ParseIntPipe) editionId: number,
+    @Body() dto: GenererGrilleCreneauxDto,
+  ) {
+    assertApiWritable();
+    return this.genererGrilleCreneaux.executer(editionId, dto);
   }
 
   @Put(':editionId/creneaux-activite/:id')

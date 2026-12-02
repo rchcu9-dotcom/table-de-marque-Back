@@ -61,7 +61,7 @@ export class GetMatchLiveUseCase {
     const penalitesWithActive: MatchPenaliteWithActive[] = penalites.map(
       (p) => ({
         ...p,
-        active: tempsActuel - p.tempsJeuDebut < p.dureeMinutes * 60,
+        active: tempsActuel - p.tempsJeuDebut < p.dureeSecondes,
       }),
     );
 

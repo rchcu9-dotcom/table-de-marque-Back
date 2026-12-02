@@ -7,6 +7,7 @@ import {
 import { InscEditionJour } from '../../domain/entities/inscription-edition-jour.entity';
 import { FormatPhaseFinale } from '../../domain/enums/format-phase-finale.enum';
 import { NumeroMatchAllocator } from './numero-match-allocator';
+import { SurfacageGenere } from '../../domain/entities/surfacage-genere.entity';
 
 export type Qualifie = {
   ref: string;
@@ -42,6 +43,11 @@ export type GenerationMatchsOutput = {
   matches: MatchGenere[];
   poules: Map<string, string[]>;
   qualifies: Qualifie[];
+  /**
+   * Surfaçages ordonnancés (moteur graphe uniquement, spec planning-
+   * ordonnancement-patinoire-et-surfacage O10). Absent pour l'ancien moteur.
+   */
+  surfacages?: SurfacageGenere[];
 };
 
 const POULE_CODES = 'ABCDEFGHIJKLMNOP'.split('');

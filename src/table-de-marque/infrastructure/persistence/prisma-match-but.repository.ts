@@ -3,6 +3,7 @@ import { MatchBut } from '../../domain/entities/match-but.entity';
 import {
   CreateMatchButParams,
   MatchButRepository,
+  UpdateMatchButParams,
 } from '../../domain/repositories/match-but.repository';
 import { TableDeMarquePrismaService } from './table-de-marque-prisma.service';
 
@@ -24,8 +25,27 @@ export class PrismaMatchButRepository implements MatchButRepository {
     return this.toEntity(row);
   }
 
+  async update(id: number, params: UpdateMatchButParams): Promise<MatchBut> {
+    const row = await this.prisma.matchBut.update({
+      where: { id },
+      data: {
+        equipeId: params.equipeId,
+        buteurId: params.buteurId,
+        assist1Id: params.assist1Id ?? null,
+        assist2Id: params.assist2Id ?? null,
+        tempsJeuSecondes: params.tempsJeuSecondes,
+      },
+    });
+    return this.toEntity(row);
+  }
+
   async delete(id: number): Promise<void> {
     await this.prisma.matchBut.delete({ where: { id } });
+  }
+
+  async findById(id: number): Promise<MatchBut | null> {
+    const row = await this.prisma.matchBut.findUnique({ where: { id } });
+    return row ? this.toEntity(row) : null;
   }
 
   async findByNumMatch(numMatch: number): Promise<MatchBut[]> {

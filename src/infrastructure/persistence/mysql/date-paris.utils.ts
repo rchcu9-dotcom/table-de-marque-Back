@@ -121,6 +121,17 @@ export function parseRequiredParisSqlDateTime(
   return parsed;
 }
 
+/**
+ * Inverse de parseParisSqlDateTime : instant → DATETIME MySQL naïf
+ * 'YYYY-MM-DD HH:MM:SS' exprimé en heure murale de Paris. À utiliser pour
+ * toute écriture dans une colonne TA_* naïve : passer un objet Date brut à
+ * Prisma le sérialise en UTC (09:00 Paris l'été → 07:00 en base).
+ */
+export function formatParisSqlDateTime(date: Date): string {
+  const parts = getWallParts(date);
+  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)} ${pad(parts.hour)}:${pad(parts.minute)}:${pad(parts.second)}`;
+}
+
 export function parisDateKey(date: Date): string {
   const parts = getWallParts(date);
   return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`;

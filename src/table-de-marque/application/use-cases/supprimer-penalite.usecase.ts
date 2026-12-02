@@ -1,10 +1,4 @@
-import {
-  BadRequestException,
-  Inject,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
-import { MatchLiveEtat } from '../../domain/enums/match-live-etat.enum';
+import { Inject, Injectable } from '@nestjs/common';
 import {
   MATCH_LIVE_REPOSITORY,
   MatchLiveRepository,
@@ -14,8 +8,11 @@ import {
   MatchPenaliteRepository,
 } from '../../domain/repositories/match-penalite.repository';
 import { MatchStreamService } from '@/hooks/match-stream.service';
-
-const DELETION_ALLOWED_ETATS = [MatchLiveEtat.EN_PAUSE, MatchLiveEtat.EN_COURS];
+import {
+  assertEvenementDuMatch,
+  chargerMatchSaisissable,
+} from '../services/match-saisissable';
+import { emettreMatchLive } from '../services/emettre-match-live';
 
 @Injectable()
 export class SupprimerPenaliteUseCase {
@@ -28,31 +25,19 @@ export class SupprimerPenaliteUseCase {
   ) {}
 
   async execute(numMatch: number, id: number): Promise<void> {
-    const existing = await this.matchLiveRepo.findByNumMatch(numMatch);
-    if (!existing) {
-      throw new NotFoundException(
-        `MatchLive introuvable pour le match ${numMatch}`,
-      );
-    }
-
-    if (!DELETION_ALLOWED_ETATS.includes(existing.etat)) {
-      throw new BadRequestException(
-        `La suppression d'une pénalité n'est pas autorisée en état '${existing.etat}'`,
-      );
-    }
+    const existing = await chargerMatchSaisissable(
+      this.matchLiveRepo,
+      numMatch,
+    );
+    assertEvenementDuMatch(
+      await this.matchPenaliteRepo.findById(id),
+      numMatch,
+      'Pénalité',
+      id,
+    );
 
     await this.matchPenaliteRepo.delete(id);
 
-    this.streamService.emit({
-      type: 'match-live',
-      numMatch,
-      etat: existing.etat,
-      tempsEcouleSecondes: existing.tempsEcouleSecondes,
-      chronoEnCours: existing.chronoEnCours,
-      chronoDerniereMajAt: existing.chronoDerniereMajAt?.toISOString() ?? null,
-      score1: existing.score1Cache,
-      score2: existing.score2Cache,
-      timestamp: Date.now(),
-    });
+    emettreMatchLive(this.streamService, existing);
   }
 }

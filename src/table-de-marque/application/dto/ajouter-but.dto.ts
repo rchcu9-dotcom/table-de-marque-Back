@@ -1,4 +1,4 @@
-import { IsInt, IsOptional, IsPositive } from 'class-validator';
+import { IsInt, IsOptional, IsPositive, Min } from 'class-validator';
 
 export class AjouterButDto {
   @IsInt()
@@ -19,7 +19,8 @@ export class AjouterButDto {
   @IsPositive()
   assist2Id?: number | null;
 
+  /** Temps de jeu (s) ; la borne haute (temps réglementaire) est contrôlée par ControleSaisieService. */
   @IsInt()
-  @IsPositive()
+  @Min(0)
   tempsJeuSecondes: number;
 }

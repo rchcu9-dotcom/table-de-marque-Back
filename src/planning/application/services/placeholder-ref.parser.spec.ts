@@ -1,6 +1,7 @@
 import {
   parsePoulePlaceholder,
   parseGroupePlaceholder,
+  parseEquipePlaceholder,
 } from './placeholder-ref.parser';
 
 describe('parsePoulePlaceholder', () => {
@@ -60,5 +61,39 @@ describe('parseGroupePlaceholder', () => {
 
   it('retourne null pour une chaîne vide', () => {
     expect(parseGroupePlaceholder('')).toBeNull();
+  });
+});
+
+describe('parseEquipePlaceholder (tirage des poules, feature 4)', () => {
+  it('décompose une équipe du référentiel non synchronisée', () => {
+    expect(parseEquipePlaceholder('ref:12')).toEqual({
+      type: 'REFERENTIEL',
+      equipeRefId: 12,
+    });
+  });
+
+  it('décompose une équipe libre', () => {
+    expect(parseEquipePlaceholder('libre:204')).toEqual({
+      type: 'LIBRE',
+      placeId: 204,
+    });
+  });
+
+  it.each([
+    'real:5',
+    'fictive:1',
+    'placeholder:poule-A-rang-1',
+    'ref:',
+    'ref:abc',
+    'libre:x',
+    ' ref:1',
+    '',
+  ])('retourne null pour %p', (ref) => {
+    expect(parseEquipePlaceholder(ref)).toBeNull();
+  });
+
+  it('les refs ref:/libre: ne sont pas des placeholders de poule ni de groupe', () => {
+    expect(parsePoulePlaceholder('ref:12')).toBeNull();
+    expect(parseGroupePlaceholder('libre:3')).toBeNull();
   });
 });

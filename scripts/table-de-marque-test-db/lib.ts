@@ -133,8 +133,16 @@ export function splitSqlStatements(sql: string): string[] {
 
 const ADDITIVE_PATTERNS: RegExp[] = [
   /^ALTER\s+TABLE\s+`?ta_equipes`?\s+ADD\s+COLUMN\b/i,
-  /^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+`match_(types_penalite|live|buts|penalites)`/i,
+  /^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+`match_(types_penalite_edition|types_penalite|live_audit|live|buts|penalites|preparation)`/i,
+  // Migration 20261122000000 (saisie) : seul ajout de colonne autorisé sur une table du 04/09.
+  /^ALTER\s+TABLE\s+`match_penalites`\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+`duree_secondes`\s+INTEGER\s+NULL$/i,
   /^INSERT\s+INTO\s+`match_types_penalite`/i,
+  // Migration 20261123000000 (validation du résultat, ADR-007) :
+  //  - SEUL MODIFY admis : élargissement de l'ENUM match_live.etat par ajout de VALIDE en
+  //    dernière position, NOT NULL et défaut inchangés (chaîne exacte, ancrée) ;
+  /^ALTER\s+TABLE\s+`match_live`\s+MODIFY\s+COLUMN\s+`etat`\s+ENUM\('PLANIFIE','ANNONCE','EN_COURS','EN_PAUSE','TERMINE','VALIDE'\)\s+NOT\s+NULL\s+DEFAULT\s+'PLANIFIE'$/i,
+  //  - trois colonnes nullables exactes sur match_live.
+  /^ALTER\s+TABLE\s+`match_live`\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+`(valide_par_initiales`\s+VARCHAR\(4\)|valide_at`\s+DATETIME\(3\)|vainqueur_tab_equipe_id`\s+INTEGER)\s+NULL$/i,
 ];
 
 /**
@@ -195,11 +203,23 @@ export function extractIdentifiers(sql: string): SqlIdentifiers {
       for (const add of rest.matchAll(/ADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?`([^`]+)`/gi)) {
         addColumn(table, add[1]);
       }
-      for (const mod of rest.matchAll(/MODIFY\s+(?:COLUMN\s+)?`([^`]+)`([^,;]*)/gi)) {
+      for (const mod of rest.matchAll(/MODIFY\s+(?:COLUMN\s+)?`([^`]+)`/gi)) {
+        // Définition jusqu'à la première virgule HORS parenthèses (un ENUM('A','B') en contient).
+        const suite = rest.slice((mod.index ?? 0) + mod[0].length);
+        let fin = suite.length;
+        let profondeur = 0;
+        for (let i = 0; i < suite.length; i++) {
+          if (suite[i] === '(') profondeur++;
+          else if (suite[i] === ')') profondeur--;
+          else if (suite[i] === ',' && profondeur === 0) {
+            fin = i;
+            break;
+          }
+        }
         result.modified.push({
           table,
           column: mod[1],
-          nullable: !/NOT\s+NULL/i.test(mod[2]),
+          nullable: !/NOT\s+NULL/i.test(suite.slice(0, fin)),
         });
       }
     }

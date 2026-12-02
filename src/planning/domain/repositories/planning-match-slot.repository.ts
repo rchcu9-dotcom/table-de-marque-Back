@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import {
   PlanningMatchSlot,
   PlanningMatchSlotDraft,
@@ -23,6 +24,20 @@ export abstract class PlanningMatchSlotRepository {
   abstract findByNumMatchSource(
     numMatchSource: number,
   ): Promise<PlanningMatchSlot[]>;
+  /** Tous les slots (résolus ou non) dont le vainqueur / perdant vient de ce match. */
+  abstract findTousParNumMatchSource(
+    numMatchSource: number,
+  ): Promise<PlanningMatchSlot[]>;
+  /** Tous les slots (résolus ou non) de rang d'une poule. */
+  abstract findByPoule(
+    editionId: number,
+    pouleCode: string,
+  ): Promise<PlanningMatchSlot[]>;
+  /** Dé-résolution (réouverture d'un résultat) : remet le slot en attente. */
+  abstract marquerNonResolu(
+    id: number,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void>;
   abstract findById(id: number): Promise<PlanningMatchSlot | null>;
   abstract marquerResolu(
     id: number,

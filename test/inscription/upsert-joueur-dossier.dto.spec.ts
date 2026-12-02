@@ -26,14 +26,15 @@ describe('CreateJoueurDossierDto', () => {
     expect(errors).toHaveLength(0);
   });
 
-  it.each(['DEF', 'ATT'])('accepts poste=%s', async (poste) => {
+  // 'G' (Gardien) ajouté au jeu fermé par la spec cloture-1 (J7).
+  it.each(['DEF', 'ATT', 'G'])('accepts poste=%s', async (poste) => {
     const dto = plainToInstance(CreateJoueurDossierDto, { ...BASE_VALID, poste });
     const errors = await validate(dto);
     expect(errors).toHaveLength(0);
   });
 
-  it.each(['GARDIEN', 'G', 'A', ''])(
-    'rejects poste=%s (CA6 — hors du jeu fermé D/DEF/ATT)',
+  it.each(['GARDIEN', 'g', 'A', ''])(
+    'rejects poste=%s (CA6 — hors du jeu fermé D/DEF/ATT/G)',
     async (poste) => {
       const dto = plainToInstance(CreateJoueurDossierDto, { ...BASE_VALID, poste });
       const errors = await validate(dto);
@@ -65,7 +66,7 @@ describe('UpdateJoueurDossierDto', () => {
     expect(errors).toHaveLength(0);
   });
 
-  it.each(['DEF', 'ATT', 'D'])('accepts poste=%s when provided', async (poste) => {
+  it.each(['DEF', 'ATT', 'D', 'G'])('accepts poste=%s when provided', async (poste) => {
     const dto = plainToInstance(UpdateJoueurDossierDto, { poste });
     const errors = await validate(dto);
     expect(errors).toHaveLength(0);

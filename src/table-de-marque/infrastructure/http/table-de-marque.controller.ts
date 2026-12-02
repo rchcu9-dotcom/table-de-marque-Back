@@ -7,6 +7,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
 } from '@nestjs/common';
 import { Public } from '@/auth/decorators/public.decorator';
 import { Roles } from '@/auth/decorators/roles.decorator';
@@ -25,6 +26,11 @@ import { GetMatchLiveUseCase } from '../../application/use-cases/get-match-live.
 import { EditerChronoDto } from '../../application/dto/editer-chrono.dto';
 import { AjouterButDto } from '../../application/dto/ajouter-but.dto';
 import { AjouterPenaliteDto } from '../../application/dto/ajouter-penalite.dto';
+import { ModifierButDto } from '../../application/dto/modifier-but.dto';
+import { ModifierPenaliteDto } from '../../application/dto/modifier-penalite.dto';
+import { ModifierButUseCase } from '../../application/use-cases/modifier-but.usecase';
+import { ModifierPenaliteUseCase } from '../../application/use-cases/modifier-penalite.usecase';
+import { GetReglesMatchUseCase } from '../../application/use-cases/get-regles-match.usecase';
 
 @Controller('table-de-marque/matches')
 export class TableDeMarqueController {
@@ -40,6 +46,9 @@ export class TableDeMarqueController {
     private readonly supprimerPenalite: SupprimerPenaliteUseCase,
     private readonly getEffectifs: GetEffectifsMatchUseCase,
     private readonly getMatchLive: GetMatchLiveUseCase,
+    private readonly modifierBut: ModifierButUseCase,
+    private readonly modifierPenalite: ModifierPenaliteUseCase,
+    private readonly getReglesMatch: GetReglesMatchUseCase,
   ) {}
 
   @Post(':numMatch/annoncer')
@@ -90,6 +99,18 @@ export class TableDeMarqueController {
     return this.ajouterBut.execute(numMatch, dto);
   }
 
+  /** Correction d'un but (même id), score recalculé, SSE match-live. */
+  @Put(':numMatch/buts/:id')
+  @Roles('TABLE_DE_MARQUE', 'ORGANISATEUR')
+  async modifierButHandler(
+    @Param('numMatch', ParseIntPipe) numMatch: number,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ModifierButDto,
+  ) {
+    assertApiWritable();
+    return this.modifierBut.execute(numMatch, id, dto);
+  }
+
   @Delete(':numMatch/buts/:id')
   @Roles('TABLE_DE_MARQUE', 'ORGANISATEUR')
   async supprimerButHandler(
@@ -110,6 +131,18 @@ export class TableDeMarqueController {
     return this.ajouterPenalite.execute(numMatch, dto);
   }
 
+  /** Correction d'une pénalité (même id), SSE match-live. */
+  @Put(':numMatch/penalites/:id')
+  @Roles('TABLE_DE_MARQUE', 'ORGANISATEUR')
+  async modifierPenaliteHandler(
+    @Param('numMatch', ParseIntPipe) numMatch: number,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ModifierPenaliteDto,
+  ) {
+    assertApiWritable();
+    return this.modifierPenalite.execute(numMatch, id, dto);
+  }
+
   @Delete(':numMatch/penalites/:id')
   @Roles('TABLE_DE_MARQUE', 'ORGANISATEUR')
   async supprimerPenaliteHandler(
@@ -118,6 +151,13 @@ export class TableDeMarqueController {
   ) {
     assertApiWritable();
     return this.supprimerPenalite.execute(numMatch, id);
+  }
+
+  /** Temps réglementaire et durées de pénalité de l'édition (privée : saisie opérateur). */
+  @Get(':numMatch/regles')
+  @Roles('TABLE_DE_MARQUE', 'ORGANISATEUR')
+  async regles(@Param('numMatch', ParseIntPipe) numMatch: number) {
+    return this.getReglesMatch.execute(numMatch);
   }
 
   @Get(':numMatch/effectifs')

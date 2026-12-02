@@ -13,17 +13,21 @@ import { FormatGraphe } from '../../domain/entities/format/format-graphe.entity'
 import { FormatGroupe } from '../../domain/entities/format/format-groupe.entity';
 import { FormatLien } from '../../domain/entities/format/format-lien.entity';
 import { FormatMeta } from '../../domain/entities/format/format-meta.entity';
-import { FormatPhase } from '../../domain/entities/format/format-phase.entity';
+import {
+  FormatPhase,
+  FormatPhaseJour,
+} from '../../domain/entities/format/format-phase.entity';
 import { FormatPlace } from '../../domain/entities/format/format-place.entity';
 import { FormatPhaseFinale } from '../../domain/enums/format-phase-finale.enum';
 import { FormatGroupeFormule } from '../../domain/enums/format-groupe-formule.enum';
+import { AffectationPlace } from '../../domain/entities/affectation-place.entity';
 
 type PrismaFormatPhase = {
   id: number;
   editionId: number;
   nom: string;
   ordre: number;
-  jours: { editionJourId: number }[];
+  jours: { editionJourId: number; nbTours: number | null }[];
   groupes: PrismaFormatGroupe[];
 };
 
@@ -43,6 +47,9 @@ type PrismaFormatPlace = {
   position: number;
   origine: string;
   aliasLabel: string | null;
+  equipeRefId?: number | null;
+  equipeLibelle?: string | null;
+  equipeRef?: { nom: string } | null;
   lienEntrant: { id: number } | null;
 };
 
@@ -54,6 +61,14 @@ type PrismaFormatLien = {
   groupeCibleId: number | null;
   placeCibleId: number | null;
 };
+
+/** Ligne format_phase_jours → association du domaine (spec planning-phase-sur-plusieurs-jours, P9). */
+function versPhaseJour(j: {
+  editionJourId: number;
+  nbTours: number | null;
+}): FormatPhaseJour {
+  return { editionJourId: j.editionJourId, nbTours: j.nbTours ?? null };
+}
 
 @Injectable()
 export class PrismaFormatGrapheRepository extends FormatGrapheRepository {
@@ -74,7 +89,10 @@ export class PrismaFormatGrapheRepository extends FormatGrapheRepository {
           include: {
             places: {
               orderBy: { position: 'asc' },
-              include: { lienEntrant: true },
+              include: {
+                lienEntrant: true,
+                equipeRef: { select: { nom: true } },
+              },
             },
             liensSortants: { orderBy: { rangSource: 'asc' } },
           },
@@ -129,7 +147,8 @@ export class PrismaFormatGrapheRepository extends FormatGrapheRepository {
       phase.editionId,
       phase.nom,
       phase.ordre,
-      phase.jours.map((j: { editionJourId: number }) => j.editionJourId),
+      phase.jours.map((j) => j.editionJourId),
+      phase.jours.map(versPhaseJour),
     );
   }
 
@@ -160,6 +179,25 @@ export class PrismaFormatGrapheRepository extends FormatGrapheRepository {
           data: { ordre: i + 1 },
         });
       }
+      // Invariant A2/A4 : seules les places de la Phase 1 portent une équipe.
+      // Une place qui n'est plus en Phase 1 après réordonnancement est libérée.
+      const phase1 = await tx.formatPhase.findFirst({
+        where: { editionId },
+        orderBy: { ordre: 'asc' },
+        select: { id: true },
+      });
+      await tx.formatPlace.updateMany({
+        where: {
+          groupe: {
+            phase: { editionId, ...(phase1 ? { id: { not: phase1.id } } : {}) },
+          },
+          OR: [
+            { equipeRefId: { not: null } },
+            { equipeLibelle: { not: null } },
+          ],
+        },
+        data: { equipeRefId: null, equipeLibelle: null },
+      });
     });
   }
 
@@ -175,7 +213,7 @@ export class PrismaFormatGrapheRepository extends FormatGrapheRepository {
       data: { phaseId, nom, ordre },
       include: {
         places: {
-          include: { lienEntrant: true },
+          include: { lienEntrant: true, equipeRef: { select: { nom: true } } },
           orderBy: { position: 'asc' },
         },
         liensSortants: { orderBy: { rangSource: 'asc' } },
@@ -193,7 +231,7 @@ export class PrismaFormatGrapheRepository extends FormatGrapheRepository {
       data: { nom: data.nom, formule: data.formule },
       include: {
         places: {
-          include: { lienEntrant: true },
+          include: { lienEntrant: true, equipeRef: { select: { nom: true } } },
           orderBy: { position: 'asc' },
         },
         liensSortants: { orderBy: { rangSource: 'asc' } },
@@ -317,6 +355,54 @@ export class PrismaFormatGrapheRepository extends FormatGrapheRepository {
 
       await tx.formatPlace.delete({ where: { id } });
     });
+  }
+
+  // ─── Affectations d'équipes (Phase 1) ─────────────────────────────────────
+
+  async affecterEquipe(
+    placeId: number,
+    affectation: AffectationPlace | null,
+  ): Promise<FormatPlace> {
+    const place = await this.prisma.formatPlace.update({
+      where: { id: placeId },
+      data: this.donneesAffectation(affectation),
+      include: { lienEntrant: true, equipeRef: { select: { nom: true } } },
+    });
+    return this.toPlaceEntity(place as unknown as PrismaFormatPlace);
+  }
+
+  async remplacerAffectationsPhase1(
+    editionId: number,
+    affectations: AffectationPlace[],
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.formatPlace.updateMany({
+        where: {
+          groupe: { phase: { editionId } },
+          OR: [
+            { equipeRefId: { not: null } },
+            { equipeLibelle: { not: null } },
+          ],
+        },
+        data: { equipeRefId: null, equipeLibelle: null },
+      });
+      for (const affectation of affectations) {
+        await tx.formatPlace.update({
+          where: { id: affectation.placeId },
+          data: this.donneesAffectation(affectation),
+        });
+      }
+    });
+  }
+
+  private donneesAffectation(affectation: AffectationPlace | null): {
+    equipeRefId: number | null;
+    equipeLibelle: string | null;
+  } {
+    if (affectation == null) return { equipeRefId: null, equipeLibelle: null };
+    return affectation.type === 'REFERENTIEL'
+      ? { equipeRefId: affectation.equipeRefId, equipeLibelle: null }
+      : { equipeRefId: null, equipeLibelle: affectation.equipeLibelle };
   }
 
   // ─── Liens ───────────────────────────────────────────────────────────────
@@ -519,12 +605,26 @@ export class PrismaFormatGrapheRepository extends FormatGrapheRepository {
   async associerPhaseJour(
     phaseId: number,
     editionJourId: number,
+    nbTours?: number | null,
   ): Promise<void> {
+    // Association existante : nb_tours n'est mis à jour que s'il est fourni (P10).
     await this.prisma.formatPhaseJour.upsert({
       where: { phaseId_editionJourId: { phaseId, editionJourId } },
-      update: {},
-      create: { phaseId, editionJourId },
+      update: nbTours !== undefined ? { nbTours } : {},
+      create: { phaseId, editionJourId, nbTours: nbTours ?? null },
     });
+  }
+
+  async modifierToursPhaseJour(
+    phaseId: number,
+    editionJourId: number,
+    nbTours: number | null,
+  ): Promise<boolean> {
+    const { count } = await this.prisma.formatPhaseJour.updateMany({
+      where: { phaseId, editionJourId },
+      data: { nbTours },
+    });
+    return count > 0;
   }
 
   async dissocierPhaseJour(
@@ -553,6 +653,32 @@ export class PrismaFormatGrapheRepository extends FormatGrapheRepository {
           jours: true,
         },
       });
+
+      // A4 : report des affectations de la Phase 1 par (ordre du groupe,
+      // position) sur le graphe recréé ; celles sans place cible sont libérées.
+      const affectationsAReporter = new Map<
+        string,
+        { equipeRefId: number | null; equipeLibelle: string | null }
+      >();
+      const ancienneP1 = [...phasesExistantes].sort(
+        (a, b) => a.ordre - b.ordre,
+      )[0];
+      for (const groupe of ancienneP1?.groupes ?? []) {
+        for (const place of groupe.places) {
+          if (
+            place.origine === 'ALIAS' &&
+            (place.equipeRefId != null || place.equipeLibelle != null)
+          ) {
+            affectationsAReporter.set(`${groupe.ordre}-${place.position}`, {
+              equipeRefId: place.equipeRefId,
+              equipeLibelle: place.equipeLibelle,
+            });
+          }
+        }
+      }
+      const nouvelleOrdreP1 = Math.min(
+        ...graphePropose.phases.map((p) => p.ordre),
+      );
 
       for (const phase of phasesExistantes) {
         for (const groupe of phase.groupes) {
@@ -615,12 +741,18 @@ export class PrismaFormatGrapheRepository extends FormatGrapheRepository {
           if (!groupesCibles.has(key)) {
             // Créer les places ALIAS (nbPlaces alias "Place 1", "Place 2", ...)
             for (let pos = 1; pos <= groupeDef.nbPlaces; pos++) {
+              const report =
+                phaseDef.ordre === nouvelleOrdreP1
+                  ? affectationsAReporter.get(`${groupeDef.ordre}-${pos}`)
+                  : undefined;
               await tx.formatPlace.create({
                 data: {
                   groupeId: groupe.id,
                   position: pos,
                   origine: 'ALIAS',
                   aliasLabel: `Place ${pos}`,
+                  equipeRefId: report?.equipeRefId ?? null,
+                  equipeLibelle: report?.equipeLibelle ?? null,
                 },
               });
             }
@@ -742,7 +874,10 @@ export class PrismaFormatGrapheRepository extends FormatGrapheRepository {
             include: {
               places: {
                 orderBy: { position: 'asc' },
-                include: { lienEntrant: true },
+                include: {
+                  lienEntrant: true,
+                  equipeRef: { select: { nom: true } },
+                },
               },
               liensSortants: { orderBy: { rangSource: 'asc' } },
             },
@@ -821,6 +956,7 @@ export class PrismaFormatGrapheRepository extends FormatGrapheRepository {
             p.nom,
             p.ordre,
             p.jours.map((j) => j.editionJourId),
+            p.jours.map(versPhaseJour),
           ),
       ),
       groupes,
@@ -836,18 +972,22 @@ export class PrismaFormatGrapheRepository extends FormatGrapheRepository {
       groupe.phaseId,
       groupe.nom,
       groupe.ordre,
-      groupe.places.map(
-        (p) =>
-          new FormatPlace(
-            p.id,
-            p.groupeId,
-            p.position,
-            p.origine as 'ALIAS' | 'LIEE',
-            p.aliasLabel,
-            p.lienEntrant?.id ?? null,
-          ),
-      ),
+      groupe.places.map((p) => this.toPlaceEntity(p)),
       groupe.formule as FormatGroupeFormule,
+    );
+  }
+
+  private toPlaceEntity(p: PrismaFormatPlace): FormatPlace {
+    return new FormatPlace(
+      p.id,
+      p.groupeId,
+      p.position,
+      p.origine as 'ALIAS' | 'LIEE',
+      p.aliasLabel,
+      p.lienEntrant?.id ?? null,
+      p.equipeRefId ?? null,
+      p.equipeLibelle ?? null,
+      p.equipeRef?.nom ?? p.equipeLibelle ?? null,
     );
   }
 

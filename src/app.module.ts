@@ -18,6 +18,7 @@ import { PartenaireModule } from './infrastructure/http/partenaire/partenaire.mo
 import { PresentationModule } from './infrastructure/http/presentation/presentation.module';
 import { TableDeMarqueModule } from './table-de-marque/infrastructure/http/table-de-marque.module';
 import { PlanningModule } from './planning/infrastructure/http/planning.module';
+import { TableDeMarqueValidationModule } from './table-de-marque/validation/validation.module';
 import { AuthModule } from './auth/auth.module';
 import { AuthGuard } from './auth/auth.guard';
 
@@ -39,6 +40,7 @@ import { AuthGuard } from './auth/auth.guard';
     PresentationModule,
     TableDeMarqueModule,
     PlanningModule,
+    TableDeMarqueValidationModule,
   ],
   providers: [
     // useExisting (pas useClass) : réutilise l'instance d'AuthGuard déjà construite

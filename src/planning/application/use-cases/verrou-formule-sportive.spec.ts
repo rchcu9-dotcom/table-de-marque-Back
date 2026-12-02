@@ -29,6 +29,7 @@ import { MarquerEliminieUseCase } from './format-graphe/marquer-elimine.usecase'
 import { ReinitialiserLienUseCase } from './format-graphe/reinitialiser-lien.usecase';
 import { AssocierPhaseJourUseCase } from './format-graphe/associer-phase-jour.usecase';
 import { DissocierPhaseJourUseCase } from './format-graphe/dissocier-phase-jour.usecase';
+import { ModifierToursPhaseJourUseCase } from './format-graphe/modifier-tours-phase-jour.usecase';
 import { GenererPresetUseCase } from './format-graphe/generer-preset.usecase';
 
 /**
@@ -67,13 +68,19 @@ const USE_CASES: Cas[] = [
   ['graphe : réinitialiser lien', ([a], v) => new ReinitialiserLienUseCase(a, v), 1, [E, 3, 1]],
   ['graphe : associer phase/jour', ([a], v) => new AssocierPhaseJourUseCase(a, v), 1, [E, 3, { editionJourId: 5 }]],
   ['graphe : dissocier phase/jour', ([a], v) => new DissocierPhaseJourUseCase(a, v), 1, [E, 3, 5]],
+  ['graphe : tours d’une phase/jour (PATCH)', ([a], v) => new ModifierToursPhaseJourUseCase(a, v), 1, [E, 3, 5, { nbTours: 4 }]],
   ['graphe : générer preset', ([a, b], v) => new GenererPresetUseCase(a, b, v), 2, [E, {}]],
 ];
 
 const MODIFIABLES = EDITION_ETAPES.filter((e) => e !== 'TOURNOI_DEMARRE');
 
-function monter(fabrique: Cas[1], nbDeps: number, etape: EditionEtape) {
-  const findUnique = jest.fn().mockResolvedValue({ etape });
+function monter(
+  fabrique: Cas[1],
+  nbDeps: number,
+  etape: EditionEtape,
+  affichagePlanningPublic = false,
+) {
+  const findUnique = jest.fn().mockResolvedValue({ etape, affichagePlanningPublic });
   const verrou = new EditionVerrouService({ inscEdition: { findUnique } } as any);
   const espions = Array.from({ length: nbDeps }, () => dependanceEspionne());
   return {
@@ -84,8 +91,8 @@ function monter(fabrique: Cas[1], nbDeps: number, etape: EditionEtape) {
 }
 
 describe('Verrou de la formule sportive par étape', () => {
-  it("couvre les 24 use cases d'écriture de la formule", () => {
-    expect(USE_CASES).toHaveLength(24);
+  it("couvre les 25 use cases d'écriture de la formule", () => {
+    expect(USE_CASES).toHaveLength(25);
   });
 
   describe.each(USE_CASES)('%s', (_route, fabrique, nbDeps, args) => {
@@ -96,7 +103,18 @@ describe('Verrou de la formule sportive par étape', () => {
 
       await expect(promesse).rejects.toBeInstanceOf(ConflictException);
       await expect(promesse).rejects.toThrow(MESSAGE_FORMULE_FIGEE);
-      expect(findUnique).toHaveBeenCalledWith({ where: { id: E }, select: { etape: true } });
+      expect(findUnique).toHaveBeenCalledWith({ where: { id: E }, select: { etape: true, affichagePlanningPublic: true } });
+      expect(appels()).toEqual([]);
+    });
+
+    // G3 (spec cloture-2) : planning publié → formule figée en CLOTUREE.
+    it('409 à CLOTUREE quand le planning est publié, sans aucune lecture ni écriture', async () => {
+      const { useCase, appels } = monter(fabrique, nbDeps, 'CLOTUREE', true);
+
+      const promesse = useCase.execute(...args);
+
+      await expect(promesse).rejects.toBeInstanceOf(ConflictException);
+      await expect(promesse).rejects.toThrow(MESSAGE_FORMULE_FIGEE);
       expect(appels()).toEqual([]);
     });
 
@@ -110,7 +128,7 @@ describe('Verrou de la formule sportive par étape', () => {
         (e: unknown) => e,
       );
 
-      expect(findUnique).toHaveBeenCalledWith({ where: { id: E }, select: { etape: true } });
+      expect(findUnique).toHaveBeenCalledWith({ where: { id: E }, select: { etape: true, affichagePlanningPublic: true } });
       expect(erreur instanceof ConflictException && erreur.message === MESSAGE_FORMULE_FIGEE).toBe(false);
     });
   });

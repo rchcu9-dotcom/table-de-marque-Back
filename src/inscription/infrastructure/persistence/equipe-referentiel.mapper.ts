@@ -17,5 +17,6 @@ export function toEquipeReferentielEntity(
     raw.updatedAt,
     candidatureEnCours,
     nbCandidatures,
+    raw.groupeRegional ?? null,
   );
 }

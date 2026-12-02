@@ -10,7 +10,6 @@ import { GetEditionCouranteUseCase } from '@/inscription/application/edition/get
 import { GetEditionEnPreparationUseCase } from '@/inscription/application/edition/get-edition-en-preparation.usecase';
 import { CreateEditionUseCase } from '@/inscription/application/edition/create-edition.usecase';
 import { UpdateEditionUseCase } from '@/inscription/application/edition/update-edition.usecase';
-import { DemarrerTournoiUseCase } from '@/inscription/application/edition/demarrer-tournoi.usecase';
 import { OuvrirInscriptionsUseCase } from '@/inscription/application/edition/ouvrir-inscriptions.usecase';
 import { CloturerInscriptionsUseCase } from '@/inscription/application/edition/cloturer-inscriptions.usecase';
 import { RevenirEnPreparationUseCase } from '@/inscription/application/edition/revenir-en-preparation.usecase';
@@ -37,7 +36,6 @@ describe('EditionController (integration)', () => {
   let getEditionEnPreparation: { execute: jest.Mock };
   let createEdition: { execute: jest.Mock };
   let updateEdition: { execute: jest.Mock };
-  let demarrerTournoi: { execute: jest.Mock };
   let ouvrirInscriptions: { execute: jest.Mock };
   let cloturerInscriptions: { execute: jest.Mock };
   let revenirEnPreparation: { execute: jest.Mock };
@@ -53,7 +51,6 @@ describe('EditionController (integration)', () => {
     getEditionEnPreparation = { execute: jest.fn() };
     createEdition = { execute: jest.fn() };
     updateEdition = { execute: jest.fn() };
-    demarrerTournoi = { execute: jest.fn() };
     ouvrirInscriptions = { execute: jest.fn() };
     cloturerInscriptions = { execute: jest.fn() };
     revenirEnPreparation = { execute: jest.fn() };
@@ -74,7 +71,6 @@ describe('EditionController (integration)', () => {
         },
         { provide: CreateEditionUseCase, useValue: createEdition },
         { provide: UpdateEditionUseCase, useValue: updateEdition },
-        { provide: DemarrerTournoiUseCase, useValue: demarrerTournoi },
         { provide: OuvrirInscriptionsUseCase, useValue: ouvrirInscriptions },
         { provide: CloturerInscriptionsUseCase, useValue: cloturerInscriptions },
         { provide: RevenirEnPreparationUseCase, useValue: revenirEnPreparation },
@@ -218,66 +214,15 @@ describe('EditionController (integration)', () => {
     });
   });
 
-  describe('POST /inscription/editions/:id/demarrer-tournoi', () => {
-    it('returns 401 without authentication and does not call the use case', async () => {
-      await request(testApp.app.getHttpServer())
-        .post('/inscription/editions/1/demarrer-tournoi')
-        .expect(401);
+  // Route déplacée dans ClotureController (spec cloture-2, C1) :
+  // test/planning/cloture.controller.integration.spec.ts.
+  it("POST /inscription/editions/:id/demarrer-tournoi n'est plus servie par EditionController", async () => {
+    givenRole(testApp.prisma, 'ORGANISATEUR');
 
-      expect(demarrerTournoi.execute).not.toHaveBeenCalled();
-    });
-
-    it('returns 403 when the authenticated user has role RESPONSABLE_EQUIPE', async () => {
-      givenRole(testApp.prisma, 'RESPONSABLE_EQUIPE');
-
-      await request(testApp.app.getHttpServer())
-        .post('/inscription/editions/1/demarrer-tournoi')
-        .set('Authorization', 'Bearer responsable-1')
-        .expect(403);
-
-      expect(demarrerTournoi.execute).not.toHaveBeenCalled();
-    });
-
-    it('returns 401 when no InscUtilisateur matches the authenticated user', async () => {
-      givenRole(testApp.prisma, null);
-
-      await request(testApp.app.getHttpServer())
-        .post('/inscription/editions/1/demarrer-tournoi')
-        .set('Authorization', 'Bearer inconnu-1')
-        .expect(401);
-
-      expect(demarrerTournoi.execute).not.toHaveBeenCalled();
-    });
-
-    it('returns 201 and calls the use case when the authenticated user has role ORGANISATEUR', async () => {
-      givenRole(testApp.prisma, 'ORGANISATEUR');
-      demarrerTournoi.execute.mockResolvedValue({
-        id: 1,
-        etape: 'TOURNOI_DEMARRE',
-      });
-
-      const res = await request(testApp.app.getHttpServer())
-        .post('/inscription/editions/1/demarrer-tournoi')
-        .set('Authorization', 'Bearer organisateur-1')
-        .expect(201);
-
-      expect(res.body).toEqual({ id: 1, etape: 'TOURNOI_DEMARRE' });
-      expect(demarrerTournoi.execute).toHaveBeenCalledWith(1);
-    });
-
-    it('propagates a 400 when the use case rejects the transition (edition not CLOTUREE)', async () => {
-      givenRole(testApp.prisma, 'ORGANISATEUR');
-      demarrerTournoi.execute.mockRejectedValue(
-        new BadRequestException(
-          "Le tournoi ne peut être démarré que depuis l'étape CLOTUREE.",
-        ),
-      );
-
-      await request(testApp.app.getHttpServer())
-        .post('/inscription/editions/1/demarrer-tournoi')
-        .set('Authorization', 'Bearer organisateur-1')
-        .expect(400);
-    });
+    await request(testApp.app.getHttpServer())
+      .post('/inscription/editions/1/demarrer-tournoi')
+      .set('Authorization', 'Bearer organisateur-1')
+      .expect(404);
   });
 
   describe.each([

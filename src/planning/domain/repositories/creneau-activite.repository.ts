@@ -15,6 +15,12 @@ export type CreneauAssignation = {
   creneauId: number;
   equipeId: number | null;
   equipeLabel: string | null;
+  /**
+   * Heure de début confirmée (spec planning-violations-4, J4) : celle de
+   * l'activité simulée, éventuellement ajustée. Identique à l'heure du
+   * créneau pour une activité non ajustée ; la date ne change jamais.
+   */
+  heureDebut: Date;
 };
 
 export abstract class CreneauActiviteRepository {
@@ -43,4 +49,15 @@ export abstract class CreneauActiviteRepository {
     editionId: number,
     assignations: CreneauAssignation[],
   ): Promise<CreneauActivite[]>;
+  /**
+   * Génération d'une grille (architecture G6), en une transaction : supprime
+   * d'abord, si `supprimerLibres`, les créneaux LIBRE de l'activité à cette
+   * date (jamais les CONFIRME), puis crée les nouveaux créneaux.
+   */
+  abstract remplacerGrille(
+    editionId: number,
+    cible: { activiteId: number; date: Date },
+    supprimerLibres: boolean,
+    creneaux: CreneauActiviteData[],
+  ): Promise<{ supprimes: number; crees: CreneauActivite[] }>;
 }

@@ -10,5 +10,7 @@ export class EquipeReferentiel {
     public readonly candidatureEnCours: boolean = false,
     /** Inscriptions qui référencent l'équipe, toutes éditions confondues. */
     public readonly nbCandidatures: number = 0,
+    /** Groupe régional (ex. « Île-de-France »), critère d'équilibrage du tirage des poules. */
+    public readonly groupeRegional: string | null = null,
   ) {}
 }

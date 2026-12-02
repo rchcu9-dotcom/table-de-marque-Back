@@ -1,8 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import {
   PlacementCote,
   PlanningMatchSlot,
   PlanningMatchSlotDraft,
+  PlanningSlotRole,
 } from '../../domain/entities/planning-match-slot.entity';
 import { PlanningMatchSlotRepository } from '../../domain/repositories/planning-match-slot.repository';
 import { PlanningPrismaService } from './planning-prisma.service';
@@ -22,6 +24,7 @@ type PlanningMatchSlotRow = {
   equipeNomResolu: string | null;
   resoluAt: Date | null;
   resoluManuellement: boolean;
+  role?: string | null;
 };
 
 @Injectable()
@@ -76,6 +79,43 @@ export class PrismaPlanningMatchSlotRepository implements PlanningMatchSlotRepos
     return rows.map((row) => this.toEntity(row));
   }
 
+  async findTousParNumMatchSource(
+    numMatchSource: number,
+  ): Promise<PlanningMatchSlot[]> {
+    const rows = await this.prisma.planningMatchSlot.findMany({
+      where: { numMatchSource },
+      orderBy: [{ numMatch: 'asc' }, { cote: 'asc' }],
+    });
+    return rows.map((row) => this.toEntity(row));
+  }
+
+  async findByPoule(
+    editionId: number,
+    pouleCode: string,
+  ): Promise<PlanningMatchSlot[]> {
+    const rows = await this.prisma.planningMatchSlot.findMany({
+      where: { editionId, pouleCode },
+      orderBy: [{ numMatch: 'asc' }, { cote: 'asc' }],
+    });
+    return rows.map((row) => this.toEntity(row));
+  }
+
+  async marquerNonResolu(
+    id: number,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void> {
+    await (tx ?? this.prisma).planningMatchSlot.update({
+      where: { id },
+      data: {
+        resolu: false,
+        equipeIdResolu: null,
+        equipeNomResolu: null,
+        resoluAt: null,
+        resoluManuellement: false,
+      },
+    });
+  }
+
   async findById(id: number): Promise<PlanningMatchSlot | null> {
     const row = await this.prisma.planningMatchSlot.findUnique({
       where: { id },
@@ -124,6 +164,9 @@ export class PrismaPlanningMatchSlotRepository implements PlanningMatchSlotRepos
       row.equipeNomResolu,
       row.resoluAt,
       row.resoluManuellement,
+      // Le rôle était ignoré à la lecture (un slot PERDANT relu VAINQUEUR) : corrigé
+      // avec la feature tdm-validation-resultat-et-impact (vainqueur aux tirs au but).
+      (row.role as PlanningSlotRole | null | undefined) ?? 'VAINQUEUR',
     );
   }
 }

@@ -37,5 +37,12 @@ export class MatchGenere {
      * terminal ELIMINE, ou match hors modèle graphe).
      */
     public readonly refPerdantProduit: string | null = null,
+    /**
+     * Patinoire (1…n) choisie par l'ordonnanceur (spec planning-ordonnancement-
+     * patinoire-et-surfacage, O9). Simulation uniquement : TA_MATCHS n'a pas de
+     * colonne de patinoire. `null` pour l'ancien moteur, les jours 3V3 et les
+     * matchs relus depuis TA_MATCHS.
+     */
+    public readonly patinoire: number | null = null,
   ) {}
 }

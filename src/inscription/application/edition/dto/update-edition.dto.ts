@@ -1,10 +1,4 @@
-import {
-  IsBoolean,
-  IsInt,
-  IsNumber,
-  IsOptional,
-  IsString,
-} from 'class-validator';
+import { IsInt, IsNumber, IsOptional, IsString } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class UpdateEditionDto {
@@ -71,10 +65,6 @@ export class UpdateEditionDto {
   @IsOptional()
   @IsInt()
   dureeMatchFinalMin?: number;
-
-  @IsOptional()
-  @IsBoolean()
-  affichagePlanningPublic?: boolean;
 
   @IsOptional()
   @IsString()

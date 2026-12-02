@@ -422,6 +422,26 @@ describe('CreateEditionUseCase', () => {
       });
     });
 
+    it('crée toujours une édition non publiée, même si le dto porte affichagePlanningPublic (spec cloture-2, C11)', async () => {
+      const create = jest.fn().mockResolvedValue(makeRawEdition());
+      const getEditionActive = jest.fn().mockResolvedValue(makeEditionActive());
+      const useCase = new CreateEditionUseCase(
+        makePrisma(create),
+        makeResolver({ getEditionActive }),
+      );
+
+      await useCase.execute({
+        ...minimalDto({ etape: 'CREATION_NOUVEAU_TOURNOI' }),
+        affichagePlanningPublic: true,
+      } as never);
+
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ affichagePlanningPublic: false }),
+        }),
+      );
+    });
+
     it('crée la toute première édition sans erreur quand aucune édition active n\'existe (CA3)', async () => {
       const create = jest.fn().mockResolvedValue(makeRawEdition());
       const getEditionActive = jest

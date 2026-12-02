@@ -45,3 +45,44 @@ Toute écriture faite sur staging est une écriture en prod, et le site de prod 
 (Firebase + Cloud Run) lit les mêmes tables `TA_*` : en particulier, **confirmer un planning
 depuis staging écrase les résultats 2026** affichés en prod. Faire le dump TA_* depuis l'admin
 (« Préparer la nouvelle saison ») avant toute confirmation de planning.
+
+## Retour arrière d'une bascule de saison
+
+Spec `planning-confirmation-garde-fou-changement-saison` (critère 4). L'assistant « Préparer la
+nouvelle saison » (`/admin/nouvelle-saison`) stocke avant la purge un dump gzip en base
+(`planning_bascule_dumps`, rattaché à la ligne `planning_bascules_saison`). Il contient les 5
+tables `TA_*` et les tables vidées en plus par la purge (`planning_match_slots`, `match_live`,
+`match_but`, `match_penalite`, `match_preparation`). L'assistant propose aussi de télécharger ce
+même fichier.
+
+La restauration vide ces tables puis les réinsère depuis le dump, en une seule transaction. Elle
+relit ensuite les comptes et annule tout en cas d'écart. Elle vide aussi `ta_cache_snapshots`,
+puis passe la bascule à `ABANDONNEE` si elle est donnée par `--bascule`. Elle est refusée, sauf
+avec `--forcer`, quand un planning a été confirmé après le dump, puisqu'elle écraserait ces
+matchs. Un `EQUIPE_REF_ID` qui ne pointe plus vers le référentiel est remis à NULL.
+
+Logique commune : `scripts/lib/restauration-ta.ts`.
+
+```bash
+# Base de test (ADR-002 : --target obligatoire, base *_test uniquement)
+pnpm run db:test:restaurer-dump-ta --target=rchcu11_tournoi_test --bascule=<id> --dry-run
+pnpm run db:test:restaurer-dump-ta --target=rchcu11_tournoi_test --bascule=<id>
+pnpm run db:test:restaurer-dump-ta --target=rchcu11_tournoi_test --fichier=chemin/dump.json
+
+# Prod : essai à blanc par défaut ; --apply après validation de Lionel.
+# Sauvegarde préalable de l'état courant dans out/, puis rapport sans secret dans out/.
+PROD_DATABASE_URL='mysql://…/rchcu11_tournoi?ssl=true' pnpm run db:prod:restaurer-dump-ta --target=rchcu11_tournoi --bascule=<id>
+PROD_DATABASE_URL='mysql://…/rchcu11_tournoi?ssl=true' pnpm run db:prod:restaurer-dump-ta --target=rchcu11_tournoi --bascule=<id> --apply
+```
+
+Après une restauration :
+- le site public relit les `TA_*` restaurées dès l'expiration du cache mémoire du back
+  (`CACHE_TTL_MS`). Redémarrer la révision pour un effet immédiat ;
+- la confirmation du planning de la nouvelle édition est de nouveau refusée par le garde-fou
+  (409 `SAISON_TA_MATCHS_HORS_SAISON`) : relancer l'assistant le moment venu.
+
+Migration des tables de bascule en prod (`20261125000000_planning_bascule_saison`) : à passer par
+un runner gardé de ce dossier, sur le modèle de `bascule-prod.ts`, après validation de Lionel.
+`bascule-prod.ts` cible une autre migration et ne convient pas tel quel : le runner reste à écrire
+(étape DevOps). Sur la base de test :
+`pnpm run db:test:migration-bascule-saison --target=rchcu11_tournoi_test`.

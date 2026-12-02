@@ -24,27 +24,33 @@ export class EditionVerrouService {
   async assertParametresInscriptionModifiables(
     editionId: number,
   ): Promise<void> {
-    const etape = await this.lireEtape(editionId);
+    const { etape } = await this.lireEdition(editionId);
     if (!parametresInscriptionModifiables(etape)) {
       throw new ConflictException(MESSAGE_INSCRIPTION_FIGEE);
     }
   }
 
   async assertFormuleSportiveModifiable(editionId: number): Promise<void> {
-    const etape = await this.lireEtape(editionId);
-    if (!formuleSportiveModifiable(etape)) {
+    const { etape, affichagePlanningPublic } =
+      await this.lireEdition(editionId);
+    if (!formuleSportiveModifiable(etape, affichagePlanningPublic)) {
       throw new ConflictException(MESSAGE_FORMULE_FIGEE);
     }
   }
 
-  private async lireEtape(editionId: number): Promise<EditionEtape> {
+  private async lireEdition(
+    editionId: number,
+  ): Promise<{ etape: EditionEtape; affichagePlanningPublic: boolean }> {
     const edition = await this.prisma.inscEdition.findUnique({
       where: { id: editionId },
-      select: { etape: true },
+      select: { etape: true, affichagePlanningPublic: true },
     });
     if (!edition) {
       throw new NotFoundException(`Édition ${editionId} introuvable`);
     }
-    return edition.etape as EditionEtape;
+    return {
+      etape: edition.etape as EditionEtape,
+      affichagePlanningPublic: edition.affichagePlanningPublic === true,
+    };
   }
 }

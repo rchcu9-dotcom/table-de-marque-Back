@@ -61,3 +61,16 @@ export function normaliserNomComplet(
 export function estRenommage(nomActuel: string, nomDemande: string): boolean {
   return normaliserEspaces(nomActuel) !== normaliserEspaces(nomDemande);
 }
+
+export const GROUPE_REGIONAL_MAX = 40;
+
+/**
+ * Groupe régional (critère d'équilibrage du tirage des poules) : espaces
+ * normalisés, chaîne vide → null. Saisie libre (ex. « Île-de-France »).
+ */
+export function normaliserGroupeRegional(
+  valeur: string | null | undefined,
+): string | null {
+  const v = normaliserEspaces(valeur ?? '');
+  return v ? v.slice(0, GROUPE_REGIONAL_MAX) : null;
+}

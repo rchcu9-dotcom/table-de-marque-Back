@@ -118,6 +118,22 @@ export class CacheSnapshotService implements OnModuleInit {
     this.persist();
   }
 
+  /**
+   * Oublie tout le cache : mémoire et ligne ta_cache_snapshots de cet
+   * environnement (bascule de saison des TA_* : sans cela, le site public
+   * continuerait à servir la saison purgée).
+   */
+  async invalider(): Promise<void> {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    this.store.clear();
+    await this.prisma.taCacheSnapshot.deleteMany({
+      where: { snapshotKey: this.snapshotKey },
+    });
+  }
+
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
 
   private persist() {

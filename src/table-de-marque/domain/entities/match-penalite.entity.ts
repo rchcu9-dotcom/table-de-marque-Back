@@ -5,7 +5,8 @@ export class MatchPenalite {
     public readonly equipeId: number,
     public readonly joueurId: number,
     public readonly typePenaliteCode: string,
-    public readonly dureeMinutes: number,
+    /** Durée exacte, en secondes (0,5 à 20 min par pas de 30 s). */
+    public readonly dureeSecondes: number,
     public readonly tempsJeuDebut: number,
     public readonly createdAt: Date,
   ) {}

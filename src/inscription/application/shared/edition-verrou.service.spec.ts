@@ -18,7 +18,7 @@ describe('EditionVerrouService', () => {
 
     await service.assertParametresInscriptionModifiables(7);
 
-    expect(findUnique).toHaveBeenCalledWith({ where: { id: 7 }, select: { etape: true } });
+    expect(findUnique).toHaveBeenCalledWith({ where: { id: 7 }, select: { etape: true, affichagePlanningPublic: true } });
   });
 
   it.each([
@@ -62,6 +62,28 @@ describe('EditionVerrouService', () => {
       const promesse = makeService({ etape: 'TOURNOI_DEMARRE' }).service.assertFormuleSportiveModifiable(1);
       await expect(promesse).rejects.toBeInstanceOf(ConflictException);
       await expect(promesse).rejects.toThrow(MESSAGE_FORMULE_FIGEE);
+    });
+
+    // G3 (spec cloture-2) : planning publié → formule figée en CLOTUREE.
+    it('refuse en 409 à CLOTUREE quand le planning est publié', async () => {
+      const promesse = makeService({
+        etape: 'CLOTUREE',
+        affichagePlanningPublic: true,
+      } as any).service.assertFormuleSportiveModifiable(1);
+      await expect(promesse).rejects.toBeInstanceOf(ConflictException);
+      await expect(promesse).rejects.toThrow(MESSAGE_FORMULE_FIGEE);
+    });
+
+    it('accepte à CLOTUREE quand le planning est dépublié', async () => {
+      await expect(
+        makeService({ etape: 'CLOTUREE', affichagePlanningPublic: false } as any).service.assertFormuleSportiveModifiable(1),
+      ).resolves.toBeUndefined();
+    });
+
+    it("le planning publié n'affecte pas les paramètres d'inscription (déjà figés)", async () => {
+      await expect(
+        makeService({ etape: 'CREEE', affichagePlanningPublic: true } as any).service.assertParametresInscriptionModifiables(1),
+      ).resolves.toBeUndefined();
     });
   });
 });

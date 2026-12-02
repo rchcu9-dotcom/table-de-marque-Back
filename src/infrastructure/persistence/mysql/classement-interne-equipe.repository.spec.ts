@@ -105,7 +105,7 @@ function buildRepo(options: {
 
 describe('ClassementInterneEquipeRepository', () => {
   // Poule à 3 équipes (union-find sur TA_MATCHS) : match 1 terminé (TA_MATCHS.ETAT='x'),
-  // match 2 en cours (score porté par MatchLive, pas encore par TA_MATCHS.ETAT),
+  // match 2 validé (score porté par MatchLive VALIDE, pas encore par TA_MATCHS.ETAT),
   // match 3 pas encore commencé (ni TA_MATCHS ni MatchLive) -> exclu du calcul.
   const matchesPouleA: TaMatchRow[] = [
     matchRow({
@@ -142,8 +142,9 @@ describe('ClassementInterneEquipeRepository', () => {
       DATEHEURE_SQL: '2026-05-23 11:00:00',
     }),
   ];
+  // Depuis la feature tdm-validation-resultat-et-impact : seul un match_live VALIDE compte.
   const matchLiveEnCours: MatchLiveRow[] = [
-    { numMatch: 2, etat: 'EN_COURS', score1Cache: 1, score2Cache: 1 },
+    { numMatch: 2, etat: 'VALIDE', score1Cache: 1, score2Cache: 1 },
   ];
 
   describe('findClassementByPoule — poule interne (J1 A-D)', () => {
@@ -161,7 +162,7 @@ describe('ClassementInterneEquipeRepository', () => {
       expect(legacy.findClassementByPoule).not.toHaveBeenCalled();
 
       const parNom = new Map(result!.equipes.map((e) => [e.name, e]));
-      // Aigles : victoire 2-1 sur Loups (pts2) + nul 1-1 (live) contre Ours (pts1) = 3pts.
+      // Aigles : victoire 2-1 sur Loups (pts2) + nul 1-1 (validé) contre Ours (pts1) = 3pts.
       expect(parNom.get('Aigles')).toMatchObject({
         joues: 2,
         victoires: 1,
@@ -173,7 +174,7 @@ describe('ClassementInterneEquipeRepository', () => {
         diff: 1,
         rang: 1,
       });
-      // Ours : nul 1-1 (live) contre Aigles, match contre Loups pas commencé (exclu).
+      // Ours : nul 1-1 (validé) contre Aigles, match contre Loups pas commencé (exclu).
       expect(parNom.get('Ours')).toMatchObject({
         joues: 1,
         victoires: 0,
@@ -199,11 +200,11 @@ describe('ClassementInterneEquipeRepository', () => {
       });
     });
 
-    it('un match EN_PAUSE compte aussi comme joué (score MatchLive utilisé)', async () => {
+    it('un match VALIDE compte comme joué (score MatchLive utilisé)', async () => {
       const { repo } = buildRepo({
         matchRows: matchesPouleA,
         matchLiveRows: [
-          { numMatch: 2, etat: 'EN_PAUSE', score1Cache: 4, score2Cache: 0 },
+          { numMatch: 2, etat: 'VALIDE', score1Cache: 4, score2Cache: 0 },
         ],
       });
 
@@ -211,7 +212,47 @@ describe('ClassementInterneEquipeRepository', () => {
       const aigles = result!.equipes.find((e) => e.name === 'Aigles')!;
 
       expect(aigles.joues).toBe(2);
-      expect(aigles.bp).toBe(2 + 4); // victoire 2-1 + victoire live 4-0
+      expect(aigles.bp).toBe(2 + 4); // victoire 2-1 + victoire validée 4-0
+    });
+
+    // Spec tdm-validation-resultat-et-impact §2.2 : classement sur les seuls matchs validés.
+    it.each(['ANNONCE', 'EN_COURS', 'EN_PAUSE', 'TERMINE'])(
+      "un match_live %s ne compte pas (résultat non validé)",
+      async (etat) => {
+        const { repo } = buildRepo({
+          matchRows: matchesPouleA,
+          matchLiveRows: [{ numMatch: 2, etat, score1Cache: 4, score2Cache: 0 }],
+        });
+
+        const result = await repo.findClassementByPoule('A');
+        const aigles = result!.equipes.find((e) => e.name === 'Aigles')!;
+        const ours = result!.equipes.find((e) => e.name === 'Ours')!;
+
+        expect(aigles.joues).toBe(1);
+        expect(ours.joues).toBe(0);
+      },
+    );
+
+    it("un match_live non VALIDE ne compte pas même si TA_MATCHS.ETAT vaut 'x' (match rouvert)", async () => {
+      const { repo } = buildRepo({
+        matchRows: matchesPouleA,
+        matchLiveRows: [{ numMatch: 1, etat: 'TERMINE', score1Cache: 2, score2Cache: 1 }],
+      });
+
+      const result = await repo.findClassementByPoule('A');
+      const loups = result!.equipes.find((e) => e.name === 'Loups')!;
+
+      expect(loups.joues).toBe(0);
+    });
+
+    it("sans ligne match_live, TA_MATCHS.ETAT='x' reste compté (données héritées)", async () => {
+      const { repo } = buildRepo({ matchRows: matchesPouleA, matchLiveRows: [] });
+
+      const result = await repo.findClassementByPoule('A');
+      const loups = result!.equipes.find((e) => e.name === 'Loups')!;
+
+      expect(loups.joues).toBe(1);
+      expect(loups.defaites).toBe(1);
     });
 
     it("un match ni terminé ni live n'est pas compté comme joué", async () => {

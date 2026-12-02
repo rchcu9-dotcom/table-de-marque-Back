@@ -113,6 +113,11 @@ import { DossierController } from './infrastructure/http/dossier.controller';
     InscriptionPrismaService,
     EditionResolverService,
     EditionVerrouService,
+    // Dump des TA_* réutilisé par la bascule de saison du planning (architecture B6).
+    ExportTaUseCase,
+    // Lancement du tournoi, porté par ClotureController (planning) : la
+    // resynchronisation des joueurs précède le passage d'étape (spec cloture-2, C1).
+    DemarrerTournoiUseCase,
   ],
 })
 export class InscriptionModule {}

@@ -4,6 +4,7 @@ import { OuvrirInscriptionsUseCase } from './ouvrir-inscriptions.usecase';
 import { CloturerInscriptionsUseCase } from './cloturer-inscriptions.usecase';
 import type { InscriptionPrismaService } from '../../infrastructure/persistence/inscription-prisma.service';
 import { EDITION_ETAPES } from '../../domain/enums/edition-etape.enum';
+import { MESSAGE_PLANNING_PUBLIE } from '../../domain/edition-regles';
 
 function makeRawEdition(overrides: { id?: number; etape?: string } = {}) {
   return {
@@ -101,8 +102,12 @@ describe('ChangerEtapeEditionService', () => {
 
       const result = await service.execute(1, cible);
 
+      // Réouverture : garde atomique sur le planning non publié (spec cloture-2, G2).
       expect(inscEdition.updateMany).toHaveBeenCalledWith({
-        where: { id: 1, etape: depart },
+        where:
+          depart === 'CLOTUREE'
+            ? { id: 1, etape: depart, affichagePlanningPublic: false }
+            : { id: 1, etape: depart },
         data: { etape: cible },
       });
       expect(inscEdition.findUniqueOrThrow).toHaveBeenCalledWith({
@@ -174,6 +179,53 @@ describe('ChangerEtapeEditionService', () => {
       ConflictException,
     );
     expect(inscEdition.findUniqueOrThrow).not.toHaveBeenCalled();
+  });
+
+  describe('G2 — réouverture et planning publié (spec cloture-2)', () => {
+    const publiee = () => ({ ...makeRawEdition({ etape: 'CLOTUREE' }), affichagePlanningPublic: true });
+
+    it("refuse en 409 « Dépubliez d'abord le planning » et n'écrit rien", async () => {
+      const { prisma, inscEdition } = makePrisma({
+        findUnique: jest.fn().mockResolvedValue(publiee()),
+      });
+      const service = new ChangerEtapeEditionService(prisma);
+
+      const promesse = service.execute(1, 'INSCRIPTIONS_OUVERTES');
+      await expect(promesse).rejects.toBeInstanceOf(ConflictException);
+      await expect(promesse).rejects.toThrow(MESSAGE_PLANNING_PUBLIE);
+      expect(inscEdition.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('409 si le planning est publié entre la lecture et l\'écriture (count = 0)', async () => {
+      const { prisma, inscEdition } = makePrisma({
+        findUnique: jest.fn().mockResolvedValue(makeRawEdition({ etape: 'CLOTUREE' })),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      });
+      const service = new ChangerEtapeEditionService(prisma);
+
+      await expect(service.execute(1, 'INSCRIPTIONS_OUVERTES')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(inscEdition.findUniqueOrThrow).not.toHaveBeenCalled();
+    });
+
+    it("n'affecte pas la clôture (INSCRIPTIONS_OUVERTES → CLOTUREE)", async () => {
+      const { prisma, inscEdition } = makePrisma({
+        findUnique: jest.fn().mockResolvedValue({
+          ...makeRawEdition({ etape: 'INSCRIPTIONS_OUVERTES' }),
+          affichagePlanningPublic: true,
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(makeRawEdition({ etape: 'CLOTUREE' })),
+      });
+      const service = new ChangerEtapeEditionService(prisma);
+
+      await expect(service.execute(1, 'CLOTUREE')).resolves.toMatchObject({ etape: 'CLOTUREE' });
+      expect(inscEdition.updateMany).toHaveBeenCalledWith({
+        where: { id: 1, etape: 'INSCRIPTIONS_OUVERTES' },
+        data: { etape: 'CLOTUREE' },
+      });
+    });
   });
 
   it('deux appels concurrents cloturer : un seul réussit, l\'autre reçoit 409', async () => {

@@ -15,6 +15,7 @@ import {
   estRenommage,
   normaliserEspaces,
   normaliserNomComplet,
+  normaliserGroupeRegional,
 } from '../../domain/equipe-referentiel-noms';
 import { toEquipeReferentielEntity } from '../../infrastructure/persistence/equipe-referentiel.mapper';
 import { UpdateEquipeReferentielDto } from './dto/update-equipe-referentiel.dto';
@@ -64,16 +65,31 @@ export class UpdateEquipeReferentielUseCase {
       dto.nomComplet === undefined ? existant.nomComplet : dto.nomComplet,
     );
 
-    if (!renommage && nomComplet === existant.nomComplet) {
+    // Groupe régional : toujours modifiable (verrou du nom court sans effet).
+    // N'est écrit que s'il change, pour ne pas élargir les écritures existantes.
+    const groupeRegional =
+      dto.groupeRegional === undefined
+        ? (existant.groupeRegional ?? null)
+        : normaliserGroupeRegional(dto.groupeRegional);
+    const majGroupeRegional =
+      groupeRegional !== (existant.groupeRegional ?? null)
+        ? { groupeRegional }
+        : {};
+
+    if (
+      !renommage &&
+      nomComplet === existant.nomComplet &&
+      !('groupeRegional' in majGroupeRegional)
+    ) {
       return toEquipeReferentielEntity(existant, false, nbCandidatures);
     }
 
     if (!renommage) {
       // `nom` n'est pas réécrit : une équipe verrouillée garde son nom complet
-      // modifiable.
+      // et son groupe régional modifiables.
       const equipe = await this.prisma.inscEquipeReferentiel.update({
         where: { id },
-        data: { nomComplet },
+        data: { nomComplet, ...majGroupeRegional },
       });
       return toEquipeReferentielEntity(equipe, false, nbCandidatures);
     }
@@ -88,7 +104,7 @@ export class UpdateEquipeReferentielUseCase {
       // candidature soumise depuis la lecture ci-dessus.
       const { count } = await this.prisma.inscEquipeReferentiel.updateMany({
         where: { id, inscriptions: { none: {} } },
-        data: { nom, nomComplet },
+        data: { nom, nomComplet, ...majGroupeRegional },
       });
       modifiees = count;
     } catch (error) {

@@ -14,7 +14,14 @@ export class PrismaMatchLiveRepository implements MatchLiveRepository {
     return this.toEntity(row);
   }
 
+  async findAll(): Promise<MatchLive[]> {
+    const rows = await this.prisma.matchLive.findMany();
+    return rows.map((row) => this.toEntity(row));
+  }
+
   async upsert(matchLive: MatchLive): Promise<MatchLive> {
+    // Les colonnes de validation (valide_*, vainqueur_tab_*) ne sont JAMAIS écrites ici :
+    // un upsert de chrono ou d'état ne doit pas effacer une validation (cf. track A3).
     const data = {
       etat: matchLive.etat,
       tempsEcouleSecondes: matchLive.tempsEcouleSecondes,
@@ -77,6 +84,9 @@ export class PrismaMatchLiveRepository implements MatchLiveRepository {
     score2Cache: number;
     createdAt: Date;
     updatedAt: Date;
+    valideParInitiales?: string | null;
+    valideAt?: Date | null;
+    vainqueurTabEquipeId?: number | null;
   }): MatchLive {
     return new MatchLive(
       row.numMatch,
@@ -88,6 +98,13 @@ export class PrismaMatchLiveRepository implements MatchLiveRepository {
       row.score2Cache,
       row.createdAt,
       row.updatedAt,
+      row.valideAt && row.valideParInitiales
+        ? {
+            initiales: row.valideParInitiales,
+            valideAt: row.valideAt,
+            vainqueurTabEquipeId: row.vainqueurTabEquipeId ?? null,
+          }
+        : null,
     );
   }
 }

@@ -1,5 +1,5 @@
 import { EditionVerrouService } from '@/inscription/application/shared/edition-verrou.service';
-import { verrouAutorise } from '../../../../test/support/edition-verrou.mock';
+import { verrouAutorise, verrouRefuse } from '../../../../test/support/edition-verrou.mock';
 import { NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { UpdateParametresSportifsUseCase } from './update-parametres-sportifs.usecase';
@@ -85,5 +85,88 @@ describe('UpdateParametresSportifsUseCase', () => {
 
     expect(getUseCase.execute).toHaveBeenCalledWith(1);
     expect(result).toEqual({ editionId: 1 });
+  });
+});
+
+// docs/specs/tdm-saisie-ergonomique-et-controles.md §2.3 — durées de pénalité par édition.
+describe('UpdateParametresSportifsUseCase — dureesPenaliteSecondes', () => {
+  function makePrismaDurees() {
+    return {
+      inscEdition: { findUnique: jest.fn().mockResolvedValue({ id: 1 }), update: jest.fn().mockResolvedValue({}) },
+      matchTypePenalite: {
+        findMany: jest.fn().mockResolvedValue([{ code: 'mineure' }, { code: 'majeure' }, { code: 'meconduite' }]),
+      },
+      matchTypePenaliteEdition: { upsert: jest.fn().mockResolvedValue({}) },
+    };
+  }
+
+  it('upsert par type dans match_types_penalite_edition, hors des colonnes d’insc_editions', async () => {
+    const prisma = makePrismaDurees();
+    const useCase = new UpdateParametresSportifsUseCase(prisma as any, makeGetUseCase() as any, verrouAutorise() as any);
+
+    await useCase.execute(1, { dureesPenaliteSecondes: { mineure: 60, majeure: 300 } });
+
+    expect(prisma.matchTypePenaliteEdition.upsert).toHaveBeenCalledTimes(2);
+    expect(prisma.matchTypePenaliteEdition.upsert).toHaveBeenCalledWith({
+      where: { editionId_typePenaliteCode: { editionId: 1, typePenaliteCode: 'mineure' } },
+      create: { editionId: 1, typePenaliteCode: 'mineure', dureeSecondes: 60 },
+      update: { dureeSecondes: 60 },
+    });
+    expect(prisma.inscEdition.update).toHaveBeenCalledWith({ where: { id: 1 }, data: {} });
+  });
+
+  it('absent du DTO : aucune lecture des types ni écriture des durées', async () => {
+    const prisma = makePrismaDurees();
+    const useCase = new UpdateParametresSportifsUseCase(prisma as any, makeGetUseCase() as any, verrouAutorise() as any);
+    await useCase.execute(1, { nbPoules: 4 });
+    expect(prisma.matchTypePenalite.findMany).not.toHaveBeenCalled();
+    expect(prisma.matchTypePenaliteEdition.upsert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ inconnue: 60 }, /Type de pénalité inconnu/],
+    [{ mineure: 45 }, /Durée de pénalité invalide/],
+    [{ mineure: 0 }, /Durée de pénalité invalide/],
+    [{ mineure: 1500 }, /Durée de pénalité invalide/],
+    [{ mineure: '60' }, /Durée de pénalité invalide/],
+  ])('%p → 400, rien n’est écrit', async (durees, message) => {
+    const prisma = makePrismaDurees();
+    const useCase = new UpdateParametresSportifsUseCase(prisma as any, makeGetUseCase() as any, verrouAutorise() as any);
+
+    await expect(useCase.execute(1, { dureesPenaliteSecondes: durees as any })).rejects.toThrow(message);
+    expect(prisma.matchTypePenaliteEdition.upsert).not.toHaveBeenCalled();
+    expect(prisma.inscEdition.update).not.toHaveBeenCalled();
+  });
+
+  it('formule figée (tournoi lancé) : 409 du verrou, aucune durée écrite', async () => {
+    const prisma = makePrismaDurees();
+    const useCase = new UpdateParametresSportifsUseCase(prisma as any, makeGetUseCase() as any, verrouRefuse() as any);
+    await expect(useCase.execute(1, { dureesPenaliteSecondes: { mineure: 60 } })).rejects.toThrow('figé');
+    expect(prisma.matchTypePenaliteEdition.upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe('UpdateParametresSportifsUseCase — ordonnancement sur la patinoire (O13)', () => {
+  it('écrit les 3 paramètres dans insc_editions, null compris', async () => {
+    const prisma = makePrisma();
+    const useCase = new UpdateParametresSportifsUseCase(prisma as any, makeGetUseCase() as any, verrouAutorise() as any);
+
+    await useCase.execute(2, { surfacageTousLesNMatchs: 4, surfacageAvantFinale: true, delaiClotureClassementMin: null });
+
+    expect(prisma.inscEdition.update).toHaveBeenCalledWith({
+      where: { id: 2 },
+      data: { surfacageTousLesNMatchs: 4, surfacageAvantFinale: true, delaiClotureClassementMin: null },
+    });
+  });
+
+  it('formule figée : 409, rien n’est écrit', async () => {
+    const prisma = makePrisma();
+    const useCase = new UpdateParametresSportifsUseCase(
+      prisma as any,
+      makeGetUseCase() as any,
+      verrouRefuse('La formule sportive n’est plus modifiable') as any,
+    );
+    await expect(useCase.execute(2, { surfacageTousLesNMatchs: 4 })).rejects.toThrow();
+    expect(prisma.inscEdition.update).not.toHaveBeenCalled();
   });
 });

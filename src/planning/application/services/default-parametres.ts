@@ -32,6 +32,24 @@ export function buildDefaultMinGap(
   };
 }
 
+/**
+ * Matrice de délais effective : celle des paramètres, sinon le défaut bâti
+ * sur les lignes Repas/Challenge du catalogue (repli sur les deux premières).
+ * Partagée par la simulation et l'import (spec planning-import-export-simulation-json).
+ */
+export function delaiMinActiviteEffectif(
+  saisie: MatriceDelaiMinActivite | null | undefined,
+  catalogue: { id: number; label: string }[],
+): MatriceDelaiMinActivite {
+  if (saisie != null) return saisie;
+  const repas = catalogue.find((a) => a.label === 'Repas') ?? catalogue[0];
+  const challenge =
+    catalogue.find((a) => a.label === 'Challenge') ??
+    catalogue[1] ??
+    catalogue[0];
+  return repas && challenge ? buildDefaultMinGap(repas.id, challenge.id) : {};
+}
+
 export const DEFAULT_DUREE_INTER_MATCH_MIN = 0;
 export const DEFAULT_NB_POULES = 4;
 export const DEFAULT_NB_EQUIPES_QUALIFIEES_PAR_POULE = 2;

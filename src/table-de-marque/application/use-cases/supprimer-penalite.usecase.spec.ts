@@ -1,106 +1,55 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { SupprimerPenaliteUseCase } from './supprimer-penalite.usecase';
 import { MatchLiveEtat } from '../../domain/enums/match-live-etat.enum';
 import {
   makeMatchLive,
   makeMatchLiveRepo,
+  makeMatchPenalite,
   makeMatchPenaliteRepo,
   makeStreamService,
 } from './__fixtures__/match-live.fixtures';
 
 function makeUseCase(
-  liveRepoOverrides: Parameters<typeof makeMatchLiveRepo>[0] = {},
-  penaliteRepoOverrides: Parameters<typeof makeMatchPenaliteRepo>[0] = {},
+  etat: MatchLiveEtat | null,
+  penalite: ReturnType<typeof makeMatchPenalite> | null = makeMatchPenalite({ id: 8 }),
 ) {
-  const matchLiveRepo = makeMatchLiveRepo(liveRepoOverrides);
-  const matchPenaliteRepo = makeMatchPenaliteRepo(penaliteRepoOverrides);
+  const matchLiveRepo = makeMatchLiveRepo({
+    findByNumMatch: jest.fn().mockResolvedValue(etat ? makeMatchLive({ etat, score1Cache: 2 }) : null),
+  });
+  const matchPenaliteRepo = makeMatchPenaliteRepo({ findById: jest.fn().mockResolvedValue(penalite) });
   const streamService = makeStreamService();
-  const useCase = new SupprimerPenaliteUseCase(
-    matchLiveRepo as any,
-    matchPenaliteRepo as any,
-    streamService as any,
-  );
-  return { useCase, matchLiveRepo, matchPenaliteRepo, streamService };
+  const useCase = new SupprimerPenaliteUseCase(matchLiveRepo as any, matchPenaliteRepo as any, streamService as any);
+  return { useCase, matchPenaliteRepo, streamService };
 }
 
 describe('SupprimerPenaliteUseCase', () => {
-  describe('execute()', () => {
-    it('supprime la pénalité en EN_PAUSE', async () => {
-      const existing = makeMatchLive({ etat: MatchLiveEtat.EN_PAUSE });
-      const { useCase, matchPenaliteRepo } = makeUseCase(
-        { findByNumMatch: jest.fn().mockResolvedValue(existing) },
-        { delete: jest.fn().mockResolvedValue(undefined) },
-      );
+  it.each([MatchLiveEtat.EN_PAUSE, MatchLiveEtat.TERMINE])('%s : supprime et émet match-live', async (etat) => {
+    const { useCase, matchPenaliteRepo, streamService } = makeUseCase(etat);
 
-      await useCase.execute(1, 42);
+    await useCase.execute(1, 8);
 
-      expect(matchPenaliteRepo.delete).toHaveBeenCalledWith(42);
-    });
+    expect(matchPenaliteRepo.delete).toHaveBeenCalledWith(8);
+    expect(streamService.emit).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'match-live', numMatch: 1, score1: 2 }),
+    );
+  });
 
-    it('supprime la pénalité en EN_COURS', async () => {
-      const existing = makeMatchLive({ etat: MatchLiveEtat.EN_COURS });
-      const { useCase, matchPenaliteRepo } = makeUseCase(
-        { findByNumMatch: jest.fn().mockResolvedValue(existing) },
-        { delete: jest.fn().mockResolvedValue(undefined) },
-      );
+  it.each([MatchLiveEtat.EN_COURS, MatchLiveEtat.ANNONCE, MatchLiveEtat.PLANIFIE])('%s → 409', async (etat) => {
+    const { useCase, matchPenaliteRepo } = makeUseCase(etat);
+    await expect(useCase.execute(1, 8)).rejects.toThrow(ConflictException);
+    expect(matchPenaliteRepo.delete).not.toHaveBeenCalled();
+  });
 
-      await useCase.execute(1, 7);
+  it('sans MatchLive → 404', async () => {
+    const { useCase } = makeUseCase(null);
+    await expect(useCase.execute(1, 8)).rejects.toThrow(NotFoundException);
+  });
 
-      expect(matchPenaliteRepo.delete).toHaveBeenCalledWith(7);
-    });
-
-    it('émet un événement SSE après la suppression', async () => {
-      const existing = makeMatchLive({ etat: MatchLiveEtat.EN_PAUSE, score1Cache: 1, score2Cache: 0 });
-      const { useCase, streamService } = makeUseCase(
-        { findByNumMatch: jest.fn().mockResolvedValue(existing) },
-        { delete: jest.fn().mockResolvedValue(undefined) },
-      );
-
-      await useCase.execute(1, 5);
-
-      expect(streamService.emit).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'match-live',
-          numMatch: 1,
-          score1: 1,
-          score2: 0,
-        }),
-      );
-    });
-
-    it('lève NotFoundException si aucun MatchLive n\'existe', async () => {
-      const { useCase } = makeUseCase({
-        findByNumMatch: jest.fn().mockResolvedValue(null),
-      });
-
-      await expect(useCase.execute(99, 1)).rejects.toThrow(NotFoundException);
-    });
-
-    it('lève BadRequestException si le MatchLive est TERMINE (D4 — pas de correction a posteriori)', async () => {
-      const existing = makeMatchLive({ etat: MatchLiveEtat.TERMINE });
-      const { useCase } = makeUseCase({
-        findByNumMatch: jest.fn().mockResolvedValue(existing),
-      });
-
-      await expect(useCase.execute(1, 1)).rejects.toThrow(BadRequestException);
-    });
-
-    it('lève BadRequestException si le MatchLive est ANNONCE', async () => {
-      const existing = makeMatchLive({ etat: MatchLiveEtat.ANNONCE });
-      const { useCase } = makeUseCase({
-        findByNumMatch: jest.fn().mockResolvedValue(existing),
-      });
-
-      await expect(useCase.execute(1, 1)).rejects.toThrow(BadRequestException);
-    });
-
-    it('lève BadRequestException si le MatchLive est PLANIFIE', async () => {
-      const existing = makeMatchLive({ etat: MatchLiveEtat.PLANIFIE });
-      const { useCase } = makeUseCase({
-        findByNumMatch: jest.fn().mockResolvedValue(existing),
-      });
-
-      await expect(useCase.execute(1, 1)).rejects.toThrow(BadRequestException);
-    });
+  it('pénalité inconnue ou d’un autre match → 404', async () => {
+    for (const p of [null, makeMatchPenalite({ id: 8, numMatch: 3 })]) {
+      const { useCase, matchPenaliteRepo } = makeUseCase(MatchLiveEtat.EN_PAUSE, p);
+      await expect(useCase.execute(1, 8)).rejects.toThrow(NotFoundException);
+      expect(matchPenaliteRepo.delete).not.toHaveBeenCalled();
+    }
   });
 });

@@ -1,4 +1,7 @@
 import {
+  IsBoolean,
+  Max,
+  Min,
   IsIn,
   IsInt,
   IsObject,
@@ -55,4 +58,31 @@ export class UpdateParametresSportifsDto {
   @IsArray()
   @IsString({ each: true })
   reglesTieBreak?: string[] | null;
+
+  /**
+   * Durée par défaut (s) par code de type de pénalité, pour l'édition. Codes connus et
+   * valeurs de 30 à 1200 par pas de 30 : vérifiés par le cas d'usage (400 sinon).
+   */
+  @IsOptional()
+  @IsObject()
+  dureesPenaliteSecondes?: Record<string, number>;
+
+  /** Surfaçage après chaque bloc de N matchs (null = après chaque match). */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  surfacageTousLesNMatchs?: number | null;
+
+  /** Surfaçage forcé juste avant la finale (dernier match de la dernière phase). */
+  @IsOptional()
+  @IsBoolean()
+  surfacageAvantFinale?: boolean;
+
+  /** Délai (min) entre le dernier match d'une poule et le premier match qui en dépend (null = 0). */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(240)
+  delaiClotureClassementMin?: number | null;
 }

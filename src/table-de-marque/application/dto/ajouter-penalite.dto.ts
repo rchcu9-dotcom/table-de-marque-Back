@@ -1,4 +1,11 @@
-import { IsInt, IsNotEmpty, IsPositive, IsString } from 'class-validator';
+import {
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsPositive,
+  IsString,
+  Min,
+} from 'class-validator';
 
 export class AjouterPenaliteDto {
   @IsInt()
@@ -13,11 +20,15 @@ export class AjouterPenaliteDto {
   @IsNotEmpty()
   typePenaliteCode: string;
 
+  /**
+   * Durée en secondes (30 à 1200, pas de 30 : contrôlé par ControleSaisieService).
+   * Absente : durée par défaut du type pour l'édition active.
+   */
+  @IsOptional()
   @IsInt()
-  @IsPositive()
-  dureeMinutes: number;
+  dureeSecondes?: number;
 
   @IsInt()
-  @IsPositive()
+  @Min(0)
   tempsJeuDebut: number;
 }

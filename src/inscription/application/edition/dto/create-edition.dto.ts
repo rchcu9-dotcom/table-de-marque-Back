@@ -1,5 +1,4 @@
 import {
-  IsBoolean,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -85,10 +84,6 @@ export class CreateEditionDto {
   @IsOptional()
   @IsInt()
   dureeMatchFinalMin?: number;
-
-  @IsOptional()
-  @IsBoolean()
-  affichagePlanningPublic?: boolean;
 
   @IsOptional()
   @IsString()

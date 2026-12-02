@@ -23,6 +23,11 @@ const AUTORISES = [
   'inscription/domain/equipe-referentiel-noms.ts',
   'inscription/infrastructure/http/equipe-referentiel.controller.ts',
   'inscription/infrastructure/persistence/equipe-referentiel.mapper.ts',
+  // Tirage des poules (planning-affectation-equipes-aux-poules) : liste des équipes
+  // candidates, route GET /format-graphe/:id/equipes-candidates réservée à
+  // l'organisateur (@Roles('ORGANISATEUR'), absente de PUBLIC_ROUTES) — jamais publique.
+  'planning/application/dto/affectation/equipe-candidate.dto.ts',
+  'planning/application/use-cases/affectation/get-equipes-candidates.usecase.ts',
 ];
 
 function listerSources(dossier: string): string[] {

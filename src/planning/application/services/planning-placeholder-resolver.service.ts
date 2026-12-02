@@ -25,6 +25,8 @@ export type ResolutionResult =
       ambigu: false;
       equipeId: number;
       equipeNom: string;
+      /** true : résolu par cet appel ; false : déjà résolu (jamais réécrit). */
+      nouveau: boolean;
     }
   | { slot: PlanningMatchSlot; ambigu: true; raison: string };
 
@@ -44,35 +46,67 @@ export class PlanningPlaceholderResolverService {
   ) {}
 
   /**
+   * Après la VALIDATION d'un résultat (spec tdm-validation-resultat-et-impact §2.2) :
+   * confrontation directe, puis revérification de la ou des poules des deux équipes
+   * (déduites via le classement, aucune table match↔poule persistée, cf. décision
+   * 1788719406884). Appelé par ValiderResultatUseCase (synchrone) et par le listener
+   * (rattrapage) : idempotent, une place résolue n'est jamais réécrite.
+   */
+  async resoudreApresResultat(
+    numMatch: number,
+    editionId: number,
+  ): Promise<ResolutionResult[]> {
+    const resultats = await this.resoudreParConfrontation(numMatch);
+
+    const equipes = await this.matchWriter.trouverEquipesMatch(numMatch);
+    if (!equipes) return resultats;
+
+    const poulesDejaTraitees = new Set<string>();
+    for (const nom of [equipes.equipe1Nom, equipes.equipe2Nom]) {
+      const poule = await this.equipeRepo.findClassementByTeamName(nom);
+      if (!poule || poulesDejaTraitees.has(poule.pouleCode)) continue;
+      poulesDejaTraitees.add(poule.pouleCode);
+      resultats.push(...(await this.resoudrePoule(editionId, poule.pouleCode)));
+    }
+    return resultats;
+  }
+
+  /**
    * Résolution par confrontation directe (spec §3a, §4) : un match de
-   * bracket vient de passer TERMINE, résout tout slot `vainqueur-*` qui en
-   * dépend (`numMatchSource === numMatchTermine`).
+   * bracket vient d'être VALIDÉ, résout tout slot `vainqueur-*`/`perdant-*` qui
+   * en dépend (`numMatchSource === numMatchValide`). À égalité, le vainqueur
+   * aux tirs au but de la validation départage ; sans lui, les slots restent ambigus.
    */
   async resoudreParConfrontation(
-    numMatchTermine: number,
+    numMatchValide: number,
   ): Promise<ResolutionResult[]> {
-    const slots = await this.slotRepo.findByNumMatchSource(numMatchTermine);
+    const slots = await this.slotRepo.findByNumMatchSource(numMatchValide);
     if (slots.length === 0) return [];
 
-    const matchLive = await this.matchLiveRepo.findByNumMatch(numMatchTermine);
-    if (!matchLive || matchLive.etat !== MatchLiveEtat.TERMINE) return [];
+    const matchLive = await this.matchLiveRepo.findByNumMatch(numMatchValide);
+    if (!matchLive || matchLive.etat !== MatchLiveEtat.VALIDE) return [];
 
-    if (matchLive.score1Cache === matchLive.score2Cache) {
-      return this.marquerAmbigus(
-        slots,
-        `Score à égalité (${matchLive.score1Cache}-${matchLive.score2Cache}) sur le match ${numMatchTermine}, vainqueur indéterminable`,
-      );
-    }
-
-    const equipes = await this.matchWriter.trouverEquipesMatch(numMatchTermine);
+    const equipes = await this.matchWriter.trouverEquipesMatch(numMatchValide);
     if (!equipes || equipes.equipeId1 == null || equipes.equipeId2 == null) {
       return this.marquerAmbigus(
         slots,
-        `Équipes non identifiées pour le match ${numMatchTermine}`,
+        `Équipes non identifiées pour le match ${numMatchValide}`,
       );
     }
 
-    const cote1Gagne = matchLive.score1Cache > matchLive.score2Cache;
+    let cote1Gagne: boolean;
+    if (matchLive.score1Cache !== matchLive.score2Cache) {
+      cote1Gagne = matchLive.score1Cache > matchLive.score2Cache;
+    } else {
+      const tab = matchLive.validation?.vainqueurTabEquipeId ?? null;
+      if (tab !== equipes.equipeId1 && tab !== equipes.equipeId2) {
+        return this.marquerAmbigus(
+          slots,
+          `Score à égalité (${matchLive.score1Cache}-${matchLive.score2Cache}) sur le match ${numMatchValide} sans vainqueur aux tirs au but`,
+        );
+      }
+      cote1Gagne = tab === equipes.equipeId1;
+    }
 
     const resultats: ResolutionResult[] = [];
     for (const slot of slots) {
@@ -199,6 +233,7 @@ export class PlanningPlaceholderResolverService {
         ambigu: false,
         equipeId: slot.equipeIdResolu!,
         equipeNom: slot.equipeNomResolu!,
+        nouveau: false,
       };
     }
     await this.matchWriter.resoudreSlot(
@@ -216,7 +251,13 @@ export class PlanningPlaceholderResolverService {
     this.logger.log(
       `Slot ${slot.id} (match ${slot.numMatch}, côté ${slot.cote}) résolu avec "${equipeNom}" (#${equipeId})`,
     );
-    return { slot: resolved, ambigu: false, equipeId, equipeNom };
+    return {
+      slot: resolved,
+      ambigu: false,
+      equipeId,
+      equipeNom,
+      nouveau: true,
+    };
   }
 
   private marquerAmbigus(

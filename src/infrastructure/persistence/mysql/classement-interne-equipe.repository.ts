@@ -248,14 +248,16 @@ export class ClassementInterneEquipeRepository implements EquipeRepository {
     row: TaMatchRow,
     live: MatchLiveRow | null,
   ): { scoreA: number; scoreB: number } | null {
-    if (
-      live &&
-      (live.etat === MatchLiveEtat.EN_COURS ||
-        live.etat === MatchLiveEtat.EN_PAUSE ||
-        live.etat === MatchLiveEtat.TERMINE)
-    ) {
-      return { scoreA: live.score1Cache, scoreB: live.score2Cache };
+    // Spec tdm-validation-resultat-et-impact §2.2/§3 : classement (et donc complétude
+    // d'une poule, résolution des places) calculé sur les seuls résultats VALIDÉS.
+    // Une ligne match_live non VALIDE (en cours, terminé non validé, rouvert) ne compte
+    // pas, même si TA_MATCHS.ETAT vaut encore 'x'.
+    if (live) {
+      return live.etat === MatchLiveEtat.VALIDE
+        ? { scoreA: live.score1Cache, scoreB: live.score2Cache }
+        : null;
     }
+    // Données héritées, sans ligne match_live : TA_MATCHS fait foi.
     if (this.enrichment.mapStatus(row.ETAT) === 'finished') {
       return { scoreA: row.SCORE1 ?? 0, scoreB: row.SCORE2 ?? 0 };
     }

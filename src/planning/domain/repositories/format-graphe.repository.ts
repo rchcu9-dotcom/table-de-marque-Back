@@ -5,6 +5,7 @@ import { FormatMeta } from '../entities/format/format-meta.entity';
 import { FormatPhase } from '../entities/format/format-phase.entity';
 import { FormatPlace } from '../entities/format/format-place.entity';
 import { FormatGroupeFormule } from '../enums/format-groupe-formule.enum';
+import { AffectationPlace } from '../entities/affectation-place.entity';
 
 /**
  * Structure en mémoire produite par le générateur de preset, avant toute
@@ -61,6 +62,23 @@ export abstract class FormatGrapheRepository {
   ): Promise<FormatPlace>;
   abstract supprimerPlace(id: number): Promise<void>;
   /**
+   * Affecte (ou libère si null) une équipe à une place. Les invariants
+   * (ALIAS de Phase 1, unicité par édition) sont vérifiés en amont par
+   * AffectationValidationService.
+   */
+  abstract affecterEquipe(
+    placeId: number,
+    affectation: AffectationPlace | null,
+  ): Promise<FormatPlace>;
+  /**
+   * Transaction : libère toutes les places de l'édition puis applique la
+   * liste fournie (remplacement complet du tirage).
+   */
+  abstract remplacerAffectationsPhase1(
+    editionId: number,
+    affectations: AffectationPlace[],
+  ): Promise<void>;
+  /**
    * Crée la FormatPlace cible dans groupeCibleId et passe le lien à l'état LIE.
    * Si un lien existait déjà pour ce rang avec une autre cible, le remplace
    * proprement (erreur 409 si la cible avait déjà un lien sortant LIE).
@@ -82,10 +100,22 @@ export abstract class FormatGrapheRepository {
     groupeSourceId: number,
     rangSource: number,
   ): Promise<FormatLien>;
+  /**
+   * Associe une phase à un jour (upsert). `nbTours` : tours de poule joués ce
+   * jour-là (null = automatique) ; sur une association existante, il n'est mis
+   * à jour que s'il est fourni (spec planning-phase-sur-plusieurs-jours, P10).
+   */
   abstract associerPhaseJour(
     phaseId: number,
     editionJourId: number,
+    nbTours?: number | null,
   ): Promise<void>;
+  /** Modifie le nombre de tours d'une association existante. Faux si elle n'existe pas. */
+  abstract modifierToursPhaseJour(
+    phaseId: number,
+    editionJourId: number,
+    nbTours: number | null,
+  ): Promise<boolean>;
   abstract dissocierPhaseJour(
     phaseId: number,
     editionJourId: number,

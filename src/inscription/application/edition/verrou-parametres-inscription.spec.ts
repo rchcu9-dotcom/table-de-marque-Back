@@ -48,7 +48,7 @@ describe("Verrou des paramètres d'inscription par étape", () => {
 
       await expect(promesse).rejects.toBeInstanceOf(ConflictException);
       await expect(promesse).rejects.toThrow(MESSAGE_INSCRIPTION_FIGEE);
-      expect(findUnique).toHaveBeenCalledWith({ where: { id: EDITION_ID }, select: { etape: true } });
+      expect(findUnique).toHaveBeenCalledWith({ where: { id: EDITION_ID }, select: { etape: true, affichagePlanningPublic: true } });
       expect(appels).toEqual([]);
     });
 

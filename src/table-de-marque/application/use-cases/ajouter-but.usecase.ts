@@ -1,11 +1,5 @@
-import {
-  BadRequestException,
-  Inject,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { MatchLive } from '../../domain/entities/match-live.entity';
-import { MatchLiveEtat } from '../../domain/enums/match-live-etat.enum';
 import {
   MATCH_LIVE_REPOSITORY,
   MatchLiveRepository,
@@ -16,6 +10,10 @@ import {
 } from '../../domain/repositories/match-but.repository';
 import { MatchStreamService } from '@/hooks/match-stream.service';
 import { AjouterButDto } from '../dto/ajouter-but.dto';
+import { chargerMatchSaisissable } from '../services/match-saisissable';
+import { ReglesMatchService } from '../services/regles-match.service';
+import { ControleSaisieService } from '../services/controle-saisie.service';
+import { emettreMatchLive } from '../services/emettre-match-live';
 
 @Injectable()
 export class AjouterButUseCase {
@@ -25,21 +23,14 @@ export class AjouterButUseCase {
     @Inject(MATCH_BUT_REPOSITORY)
     private readonly matchButRepo: MatchButRepository,
     private readonly streamService: MatchStreamService,
+    private readonly reglesService: ReglesMatchService,
+    private readonly controle: ControleSaisieService,
   ) {}
 
   async execute(numMatch: number, dto: AjouterButDto): Promise<MatchLive> {
-    const existing = await this.matchLiveRepo.findByNumMatch(numMatch);
-    if (!existing) {
-      throw new NotFoundException(
-        `MatchLive introuvable pour le match ${numMatch}`,
-      );
-    }
-
-    if (existing.etat !== MatchLiveEtat.EN_PAUSE) {
-      throw new BadRequestException(
-        'Un but ne peut être saisi que lorsque le match est en pause',
-      );
-    }
+    await chargerMatchSaisissable(this.matchLiveRepo, numMatch);
+    const regles = await this.reglesService.getRegles(numMatch);
+    await this.controle.verifierBut(numMatch, dto, regles);
 
     await this.matchButRepo.create({
       numMatch,
@@ -51,19 +42,7 @@ export class AjouterButUseCase {
     });
 
     const updated = await this.matchLiveRepo.recomputeScore(numMatch);
-
-    this.streamService.emit({
-      type: 'match-live',
-      numMatch,
-      etat: updated.etat,
-      tempsEcouleSecondes: updated.tempsEcouleSecondes,
-      chronoEnCours: updated.chronoEnCours,
-      chronoDerniereMajAt: updated.chronoDerniereMajAt?.toISOString() ?? null,
-      score1: updated.score1Cache,
-      score2: updated.score2Cache,
-      timestamp: Date.now(),
-    });
-
+    emettreMatchLive(this.streamService, updated);
     return updated;
   }
 }

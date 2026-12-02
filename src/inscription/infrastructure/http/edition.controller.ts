@@ -23,7 +23,6 @@ import {
   UpdateEditionUseCase,
   UpdateEditionDto,
 } from '../../application/edition/update-edition.usecase';
-import { DemarrerTournoiUseCase } from '../../application/edition/demarrer-tournoi.usecase';
 import { OuvrirInscriptionsUseCase } from '../../application/edition/ouvrir-inscriptions.usecase';
 import { CloturerInscriptionsUseCase } from '../../application/edition/cloturer-inscriptions.usecase';
 import { RevenirEnPreparationUseCase } from '../../application/edition/revenir-en-preparation.usecase';
@@ -52,7 +51,6 @@ export class EditionController {
     private readonly getEditionEnPreparation: GetEditionEnPreparationUseCase,
     private readonly createEdition: CreateEditionUseCase,
     private readonly updateEdition: UpdateEditionUseCase,
-    private readonly demarrerTournoi: DemarrerTournoiUseCase,
     private readonly ouvrirInscriptions: OuvrirInscriptionsUseCase,
     private readonly cloturerInscriptions: CloturerInscriptionsUseCase,
     private readonly revenirEnPreparationUseCase: RevenirEnPreparationUseCase,
@@ -91,11 +89,8 @@ export class EditionController {
     return this.updateEdition.execute(id, dto);
   }
 
-  @Post('editions/:id/demarrer-tournoi')
-  @Roles('ORGANISATEUR')
-  async demarrer(@Param('id', ParseIntPipe) id: number) {
-    return this.demarrerTournoi.execute(id);
-  }
+  // POST editions/:id/demarrer-tournoi : porté par ClotureController (planning),
+  // qui resynchronise les joueurs avant le lancement (spec cloture-2, C1).
 
   @Post('editions/:id/ouvrir-inscriptions')
   @Roles('ORGANISATEUR')

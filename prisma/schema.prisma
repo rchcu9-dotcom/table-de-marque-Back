@@ -217,6 +217,11 @@ model InscEdition {
   nbEquipesQualifieesParPoule Int?     @map("nb_equipes_qualifiees_par_poule")
   formatPhaseFinale           PlanningFormatPhaseFinale? @map("format_phase_finale")
   reglesTieBreak              Json?    @map("regles_tie_break")
+  /// Spec planning-ordonnancement-patinoire-et-surfacage (O13) : NULL = surfaçage après chaque match.
+  surfacageTousLesNMatchs     Int?     @map("surfacage_tous_les_n_matchs")
+  surfacageAvantFinale        Boolean  @default(false) @map("surfacage_avant_finale")
+  /// Délai entre le dernier match d'une poule et le premier match qui en dépend. NULL = 0.
+  delaiClotureClassementMin   Int?     @map("delai_cloture_classement_min")
   createdAt               DateTime @default(now()) @map("created_at")
   updatedAt               DateTime @updatedAt @map("updated_at")
   inscriptions            InscInscription[]
@@ -228,6 +233,8 @@ model InscEdition {
   formatPhases            FormatPhase[]
   formatMeta              FormatMeta?
   anneesAge               InscEditionAnneeAge[]
+  dureesPenalite          MatchTypePenaliteEdition[]
+  basculesSaison          PlanningBasculeSaison[]
 
   @@map("insc_editions")
 }
@@ -248,11 +255,14 @@ model InscEquipeReferentiel {
   nom        String   @unique @db.VarChar(100)
   nomComplet String?  @map("nom_complet") @db.VarChar(150)
   logoUrl    String?  @map("logo_url") @db.VarChar(500)
+  /// Groupe régional (ex. « Île-de-France ») — critère d'équilibrage du tirage des poules.
+  groupeRegional String? @map("groupe_regional") @db.VarChar(40)
   active     Boolean  @default(false)
   createdAt  DateTime @default(now()) @map("created_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
   inscriptions InscInscription[]
   taEquipes    TaEquipe[]
+  formatPlaces FormatPlace[]
 
   @@map("insc_equipes_referentiel")
 }
@@ -347,24 +357,54 @@ enum MatchLiveEtat {
   EN_COURS
   EN_PAUSE
   TERMINE
+  // Résultat validé (arbitre, tirs au but) : cf. migration 20261123000000, ADR-007.
+  VALIDE
 
   @@map("match_live_etat")
 }
 
 model MatchLive {
-  numMatch            Int             @id @map("num_match")
-  etat                MatchLiveEtat   @default(PLANIFIE)
-  tempsEcouleSecondes Int             @default(0) @map("temps_ecoule_secondes")
-  chronoEnCours       Boolean         @default(false) @map("chrono_en_cours")
-  chronoDerniereMajAt DateTime?       @map("chrono_derniere_maj_at")
-  score1Cache         Int             @default(0) @map("score1_cache")
-  score2Cache         Int             @default(0) @map("score2_cache")
-  createdAt           DateTime        @default(now()) @map("created_at")
-  updatedAt           DateTime        @updatedAt @map("updated_at")
-  buts                MatchBut[]
-  penalites           MatchPenalite[]
+  numMatch             Int             @id @map("num_match")
+  etat                 MatchLiveEtat   @default(PLANIFIE)
+  tempsEcouleSecondes  Int             @default(0) @map("temps_ecoule_secondes")
+  chronoEnCours        Boolean         @default(false) @map("chrono_en_cours")
+  chronoDerniereMajAt  DateTime?       @map("chrono_derniere_maj_at")
+  score1Cache          Int             @default(0) @map("score1_cache")
+  score2Cache          Int             @default(0) @map("score2_cache")
+  // Validation courante (écrites/effacées uniquement par la transaction de validation).
+  valideParInitiales   String?         @map("valide_par_initiales") @db.VarChar(4)
+  valideAt             DateTime?       @map("valide_at") @db.DateTime(3)
+  vainqueurTabEquipeId Int?            @map("vainqueur_tab_equipe_id")
+  createdAt            DateTime        @default(now()) @map("created_at")
+  updatedAt            DateTime        @updatedAt @map("updated_at")
+  buts                 MatchBut[]
+  penalites            MatchPenalite[]
 
   @@map("match_live")
+}
+
+enum MatchLiveAuditAction {
+  VALIDER
+  ROUVRIR
+
+  @@map("match_live_audit_action")
+}
+
+// Journal d'audit des validations et réouvertures (sans FK : survit à tout nettoyage).
+model MatchLiveAudit {
+  id                   Int                  @id @default(autoincrement())
+  numMatch             Int                  @map("num_match")
+  action               MatchLiveAuditAction
+  utilisateurId        Int?                 @map("utilisateur_id")
+  initiales            String?              @db.VarChar(4)
+  motif                String?              @db.VarChar(500)
+  score1               Int
+  score2               Int
+  vainqueurTabEquipeId Int?                 @map("vainqueur_tab_equipe_id")
+  createdAt            DateTime             @default(now()) @map("created_at") @db.DateTime(3)
+
+  @@index([numMatch, createdAt], map: "idx_mla_num_match")
+  @@map("match_live_audit")
 }
 
 model MatchBut {
@@ -390,7 +430,10 @@ model MatchPenalite {
   equipeId         Int       @map("equipe_id")
   joueurId         Int       @map("joueur_id")
   typePenaliteCode String    @map("type_penalite_code") @db.VarChar(30)
+  // Héritée (NOT NULL) : écrite arrondie au supérieur ; la durée exacte est duree_secondes
+  // (NULL pour les lignes antérieures au 2026-11-22 : lue à duree_minutes × 60).
   dureeMinutes     Int       @map("duree_minutes")
+  dureeSecondes    Int?      @map("duree_secondes")
   tempsJeuDebut    Int       @map("temps_jeu_debut")
   createdAt        DateTime  @default(now()) @map("created_at")
   matchLive        MatchLive @relation(fields: [numMatch], references: [numMatch])
@@ -406,8 +449,38 @@ model MatchTypePenalite {
   dureeMinutesDefaut Int     @map("duree_minutes_defaut")
   actif              Boolean @default(true)
   penalites          MatchPenalite[]
+  dureesParEdition   MatchTypePenaliteEdition[]
 
   @@map("match_types_penalite")
+}
+
+// Durée par défaut d'un type de pénalité pour une édition (paramètres sportifs).
+// Ligne absente : duree_minutes_defaut × 60. Cf. migration 20261122000000.
+model MatchTypePenaliteEdition {
+  editionId        Int               @map("edition_id")
+  typePenaliteCode String            @map("type_penalite_code") @db.VarChar(30)
+  dureeSecondes    Int               @map("duree_secondes")
+  updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at")
+  edition          InscEdition       @relation(fields: [editionId], references: [id], onDelete: Cascade)
+  typePenalite     MatchTypePenalite @relation(fields: [typePenaliteCode], references: [code])
+
+  @@id([editionId, typePenaliteCode])
+  @@map("match_types_penalite_edition")
+}
+
+// Préparation d'un match avant son ouverture (appel des équipes au vestiaire,
+// feuilles de match, arbitres). Sans FK : cf. migration 20261121000000.
+model MatchPreparation {
+  numMatch          Int       @id @map("num_match")
+  equipe1AppeleeAt  DateTime? @map("equipe1_appelee_at")
+  equipe2AppeleeAt  DateTime? @map("equipe2_appelee_at")
+  feuillesVerifiees Boolean   @default(false) @map("feuilles_verifiees")
+  arbitresPresents  Boolean   @default(false) @map("arbitres_presents")
+  updatedBy         Int?      @map("updated_by")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  @@map("match_preparation")
 }
 
 // ===== MODULE PLANNING =====
@@ -516,6 +589,59 @@ model PlanningMatchSlot {
   @@map("planning_match_slots")
 }
 
+// Bascule de saison des tables legacy TA_* (planning-confirmation-garde-fou-changement-saison,
+// architecture B5/B6/B12) : une ligne par tentative, qui sert aussi de journal.
+enum PlanningBasculeStatut {
+  DUMP_OK
+  PURGEE
+  EQUIPES_SYNCHRONISEES
+  TERMINEE
+  ABANDONNEE
+
+  @@map("planning_bascule_statut")
+}
+
+model PlanningBasculeSaison {
+  id                Int                   @id @default(autoincrement())
+  editionId         Int                   @map("edition_id")
+  editionSortanteId Int?                  @map("edition_sortante_id")
+  statut            PlanningBasculeStatut @default(DUMP_OK)
+  utilisateurId     Int?                  @map("utilisateur_id")
+  auteurEmail       String?               @map("auteur_email") @db.VarChar(255)
+  dumpId            Int?                  @unique @map("dump_id")
+  dumpNomFichier    String?               @map("dump_nom_fichier") @db.VarChar(150)
+  dumpTailleOctets  Int?                  @map("dump_taille_octets")
+  dumpSha256        String?               @map("dump_sha256") @db.Char(64)
+  volumesPurges     Json?                 @map("volumes_purges")
+  volumesEquipes    Json?                 @map("volumes_equipes")
+  nbSlotsResolus    Int?                  @map("nb_slots_resolus")
+  nbMatchsCrees     Int?                  @map("nb_matchs_crees")
+  confirmationId    Int?                  @map("confirmation_id")
+  dumpAt            DateTime              @default(now()) @map("dump_at") @db.DateTime(3)
+  purgeAt           DateTime?             @map("purge_at") @db.DateTime(3)
+  synchroAt         DateTime?             @map("synchro_at") @db.DateTime(3)
+  termineeAt        DateTime?             @map("terminee_at") @db.DateTime(3)
+  abandonneeAt      DateTime?             @map("abandonnee_at") @db.DateTime(3)
+  edition           InscEdition           @relation(fields: [editionId], references: [id])
+  dump              PlanningBasculeDump?  @relation(fields: [dumpId], references: [id], onDelete: SetNull)
+
+  @@index([editionId, statut])
+  @@map("planning_bascules_saison")
+}
+
+// Dump JSON gzip des TA_* (et match_*) conservé en base : les disques des conteneurs sont éphémères (B6).
+model PlanningBasculeDump {
+  id        Int                    @id @default(autoincrement())
+  contenu   Bytes                  @db.MediumBlob
+  sha256    String                 @db.Char(64)
+  taille    Int
+  compteurs Json
+  createdAt DateTime               @default(now()) @map("created_at") @db.DateTime(3)
+  bascule   PlanningBasculeSaison?
+
+  @@map("planning_bascule_dumps")
+}
+
 // ===== MODULE FORMAT DE COMPETITION (graphe Phase/Groupe/Place/Lien) =====
 
 enum FormatLienEtat {
@@ -557,6 +683,8 @@ model FormatPhaseJour {
   id            Int             @id @default(autoincrement())
   phaseId       Int             @map("phase_id")
   editionJourId Int             @map("edition_jour_id")
+  /// Tours de poule joués ce jour-là (spec planning-phase-sur-plusieurs-jours, P9). NULL = automatique.
+  nbTours       Int?            @map("nb_tours")
   phase         FormatPhase     @relation(fields: [phaseId], references: [id])
   editionJour   InscEditionJour @relation(fields: [editionJourId], references: [id])
 
@@ -584,10 +712,16 @@ model FormatPlace {
   position    Int
   origine     FormatPlaceOrigine
   aliasLabel  String?            @map("alias_label") @db.VarChar(60)
+  /// Équipe du référentiel affectée (Phase 1, origine ALIAS uniquement) — exclusive de equipeLibelle.
+  equipeRefId   Int?             @map("equipe_ref_id")
+  /// Équipe libre, nommée seulement — exclusive de equipeRefId.
+  equipeLibelle String?          @map("equipe_libelle") @db.VarChar(100)
   lienEntrant FormatLien?        @relation("LienCiblePlace")
   groupe      FormatGroupe       @relation(fields: [groupeId], references: [id])
+  equipeRef   InscEquipeReferentiel? @relation(fields: [equipeRefId], references: [id], onDelete: SetNull)
 
   @@unique([groupeId, position])
+  @@index([equipeRefId])
   @@map("format_places")
 }
 

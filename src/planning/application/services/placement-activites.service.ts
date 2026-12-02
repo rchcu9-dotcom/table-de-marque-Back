@@ -170,24 +170,13 @@ export class PlacementActivitesService {
       let meilleurePenalite = Infinity;
 
       for (const ref of restants.keys()) {
-        const existantes = activitesExistantesParRef.get(ref) ?? [];
-        let penalite = 0;
-        for (const act of existantes) {
-          if (debutSlot < act.fin && finSlot > act.debut) {
-            penalite += 999;
-            continue;
-          }
-          if (finSlot <= act.debut) {
-            const gap = (act.debut - finSlot) / 60_000;
-            const requis = matrice[activiteKey]?.[act.type] ?? 0;
-            if (gap < requis) penalite += requis - gap;
-          }
-          if (act.fin <= debutSlot) {
-            const gap = (debutSlot - act.fin) / 60_000;
-            const requis = matrice[act.type]?.[activiteKey] ?? 0;
-            if (gap < requis) penalite += requis - gap;
-          }
-        }
+        const penalite = this.penaliteCreneau(
+          debutSlot,
+          finSlot,
+          activiteKey,
+          activitesExistantesParRef.get(ref) ?? [],
+          matrice,
+        );
         if (penalite < meilleurePenalite) {
           meilleurePenalite = penalite;
           meilleurRef = ref;
@@ -205,6 +194,132 @@ export class PlacementActivitesService {
     }
 
     return resultat;
+  }
+
+  /**
+   * Pénalité d'un créneau pour une équipe vis-à-vis de ses activités déjà
+   * connues ce jour-là : 999 par chevauchement, sinon le déficit de délai
+   * (matrice `type précédent → type suivant`). Critère unique du moteur et du
+   * replacement d'une équipe (spec planning-violations-5, K6).
+   */
+  private penaliteCreneau(
+    debutSlot: number,
+    finSlot: number,
+    activiteKey: string,
+    existantes: Slot[],
+    matrice: MatriceDelaiMinActivite,
+  ): number {
+    let penalite = 0;
+    for (const act of existantes) {
+      if (debutSlot < act.fin && finSlot > act.debut) {
+        penalite += 999;
+        continue;
+      }
+      if (finSlot <= act.debut) {
+        const gap = (act.debut - finSlot) / 60_000;
+        const requis = matrice[activiteKey]?.[act.type] ?? 0;
+        if (gap < requis) penalite += requis - gap;
+      }
+      if (act.fin <= debutSlot) {
+        const gap = (debutSlot - act.fin) / 60_000;
+        const requis = matrice[act.type]?.[activiteKey] ?? 0;
+        if (gap < requis) penalite += requis - gap;
+      }
+    }
+    return penalite;
+  }
+
+  /**
+   * Replacement des activités d'une seule équipe un jour donné (spec
+   * planning-violations-5, K6). Même critère que le moteur
+   * (`penaliteCreneau`), mais choisi pour l'équipe parmi tous les créneaux
+   * disponibles de chaque activité : avec un seul candidat,
+   * `placerActivitesJour` donnerait toujours le premier créneau.
+   *
+   * Les activités actuelles de l'équipe sont traitées dans l'ordre
+   * chronologique ; ses slots (matchs, puis activités déjà replacées)
+   * s'enrichissent au fil de la boucle. À pénalité égale, le créneau actuel
+   * est gardé, sinon le plus tôt. Sans créneau disponible pour une activité,
+   * celle-ci garde sa place.
+   */
+  placerActivitesEquipe(input: {
+    equipe: { ref: string; nom: string };
+    matchesDuJour: MatchGenere[];
+    creneauxDisponibles: CreneauActivite[];
+    activitesActuelles: ActiviteGeneree[];
+    delaiMinActivite: MatriceDelaiMinActivite | null;
+  }): ActiviteGeneree[] {
+    const matrice = input.delaiMinActivite ?? {};
+    const slots: Slot[] = [
+      ...(this.regrouperMatchsParEquipe(input.matchesDuJour).get(
+        input.equipe.ref,
+      ) ?? []),
+    ];
+    const pris = new Set<number>();
+    const actuelles = [...input.activitesActuelles].sort(
+      (a, b) => a.debut.getTime() - b.debut.getTime(),
+    );
+
+    const resultat: ActiviteGeneree[] = [];
+    for (const actuelle of actuelles) {
+      const cle = String(actuelle.activiteId);
+      const candidats = input.creneauxDisponibles
+        .filter((c) => c.activiteId === actuelle.activiteId && !pris.has(c.id))
+        .sort((a, b) => a.heureDebut.getTime() - b.heureDebut.getTime());
+
+      let choisi: CreneauActivite | null = null;
+      let meilleure = Infinity;
+      for (const c of candidats) {
+        const debut = c.heureDebut.getTime();
+        const penalite = this.penaliteCreneau(
+          debut,
+          debut + c.dureeMin * 60_000,
+          cle,
+          slots,
+          matrice,
+        );
+        const garderActuel =
+          penalite === meilleure && c.id === actuelle.creneauId;
+        if (penalite < meilleure || garderActuel) {
+          meilleure = penalite;
+          choisi = c;
+        }
+      }
+
+      const placee: ActiviteGeneree = choisi
+        ? {
+            ...actuelle,
+            creneauId: choisi.id,
+            debut: choisi.heureDebut,
+            fin: new Date(
+              choisi.heureDebut.getTime() + choisi.dureeMin * 60_000,
+            ),
+          }
+        : actuelle;
+      if (choisi) pris.add(choisi.id);
+      resultat.push(placee);
+      slots.push({
+        type: cle,
+        debut: placee.debut.getTime(),
+        fin: placee.fin.getTime(),
+      });
+    }
+    return resultat;
+  }
+
+  /** Score d'un jour (spec planning-violations-5, K7) : même évaluation que le moteur. */
+  evaluerJour(input: {
+    refs: string[];
+    matchesDuJour: MatchGenere[];
+    assignations: ActiviteGeneree[];
+    delaiMinActivite: MatriceDelaiMinActivite | null;
+  }): ScoreSimulation {
+    return this.evaluerAssignations(
+      input.refs,
+      this.regrouperMatchsParEquipe(input.matchesDuJour),
+      input.assignations,
+      input.delaiMinActivite ?? {},
+    );
   }
 
   private evaluerAssignations(

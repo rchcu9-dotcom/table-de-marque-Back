@@ -26,11 +26,55 @@ export type MatchLiveStreamEvent = {
   timestamp: number;
 };
 
-type AnyStreamEvent = MatchStreamEvent | MatchLiveStreamEvent;
+/**
+ * État complet de la préparation d'un match (appel des équipes, feuilles,
+ * arbitres). Diffusé sur le flux public : ne porte aucune identité d'opérateur.
+ */
+export type MatchPreparationStreamEvent = {
+  type: 'match-preparation';
+  numMatch: number;
+  equipe1: { connue: boolean; appeleeAt: string | null };
+  equipe2: { connue: boolean; appeleeAt: string | null };
+  feuillesVerifiees: boolean;
+  arbitresPresents: boolean;
+  complete: boolean;
+  updatedAt: string | null;
+  timestamp: number;
+};
+
+/**
+ * Un résultat vient d'être validé ou rouvert (spec tdm-validation-resultat-et-impact
+ * §2.2) : classement et places de l'agenda ont changé. Diffusé sur le flux public, il
+ * ne porte ni initiales, ni motif, ni utilisateur. Émis avec `retain: false`.
+ */
+export type ResultatMatchStreamEvent = {
+  type: 'resultat-match';
+  numMatch: number;
+  action: 'VALIDER' | 'ROUVRIR';
+  pouleCode: string | null;
+  /** Matchs dont une place (équipe) a changé. */
+  matchsModifies: number[];
+  timestamp: number;
+};
+
+type AnyStreamEvent =
+  | MatchStreamEvent
+  | MatchLiveStreamEvent
+  | MatchPreparationStreamEvent
+  | ResultatMatchStreamEvent;
 
 type ObserveOptions = {
   replayLast?: boolean;
   completeAfterFirst?: boolean;
+};
+
+type EmitOptions = {
+  /**
+   * false : l'événement n'est pas rejoué aux nouveaux abonnés (il ne remplace
+   * pas `lastEvent`). Sert aux événements ponctuels, pour qu'un client qui se
+   * connecte reçoive toujours le dernier état utile (la liste des matchs).
+   */
+  retain?: boolean;
 };
 
 @Injectable()
@@ -38,8 +82,10 @@ export class MatchStreamService {
   private readonly subject = new Subject<AnyStreamEvent>();
   private lastEvent?: AnyStreamEvent;
 
-  emit(event: AnyStreamEvent) {
-    this.lastEvent = event;
+  emit(event: AnyStreamEvent, options?: EmitOptions) {
+    if (options?.retain ?? true) {
+      this.lastEvent = event;
+    }
     this.subject.next(event);
   }
 

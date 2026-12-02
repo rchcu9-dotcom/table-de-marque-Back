@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
   Put,
 } from '@nestjs/common';
@@ -25,6 +26,8 @@ import { MarquerEliminieUseCase } from '../../application/use-cases/format-graph
 import { ReinitialiserLienUseCase } from '../../application/use-cases/format-graphe/reinitialiser-lien.usecase';
 import { AssocierPhaseJourUseCase } from '../../application/use-cases/format-graphe/associer-phase-jour.usecase';
 import { DissocierPhaseJourUseCase } from '../../application/use-cases/format-graphe/dissocier-phase-jour.usecase';
+import { ModifierToursPhaseJourUseCase } from '../../application/use-cases/format-graphe/modifier-tours-phase-jour.usecase';
+import { ModifierToursPhaseJourDto } from '../../application/dto/format-graphe/modifier-tours-phase-jour.dto';
 import { GenererPresetUseCase } from '../../application/use-cases/format-graphe/generer-preset.usecase';
 import { CreerPhaseDto } from '../../application/dto/format-graphe/creer-phase.dto';
 import { ModifierPhaseDto } from '../../application/dto/format-graphe/modifier-phase.dto';
@@ -35,6 +38,13 @@ import { AjouterPlaceAliasDto } from '../../application/dto/format-graphe/ajoute
 import { DefinirLienDto } from '../../application/dto/format-graphe/definir-lien.dto';
 import { AssocierPhaseJourDto } from '../../application/dto/format-graphe/associer-phase-jour.dto';
 import { GenererPresetDto } from '../../application/dto/format-graphe/generer-preset.dto';
+import { GetEquipesCandidatesUseCase } from '../../application/use-cases/affectation/get-equipes-candidates.usecase';
+import { AffecterEquipePlaceUseCase } from '../../application/use-cases/affectation/affecter-equipe-place.usecase';
+import { EnregistrerAffectationsUseCase } from '../../application/use-cases/affectation/enregistrer-affectations.usecase';
+import { ProposerAffectationsUseCase } from '../../application/use-cases/affectation/proposer-affectations.usecase';
+import { AffecterEquipePlaceDto } from '../../application/dto/affectation/affecter-equipe-place.dto';
+import { EnregistrerAffectationsDto } from '../../application/dto/affectation/enregistrer-affectations.dto';
+import { ProposerAffectationsDto } from '../../application/dto/affectation/proposer-affectations.dto';
 
 @Controller('format-graphe')
 @Roles('ORGANISATEUR')
@@ -55,7 +65,12 @@ export class FormatGrapheController {
     private readonly reinitialiserLien: ReinitialiserLienUseCase,
     private readonly associerPhaseJour: AssocierPhaseJourUseCase,
     private readonly dissocierPhaseJour: DissocierPhaseJourUseCase,
+    private readonly modifierToursPhaseJour: ModifierToursPhaseJourUseCase,
     private readonly genererPreset: GenererPresetUseCase,
+    private readonly getEquipesCandidates: GetEquipesCandidatesUseCase,
+    private readonly affecterEquipePlace: AffecterEquipePlaceUseCase,
+    private readonly enregistrerAffectations: EnregistrerAffectationsUseCase,
+    private readonly proposerAffectations: ProposerAffectationsUseCase,
   ) {}
 
   // ─── Graphe complet ───────────────────────────────────────────────────────
@@ -215,6 +230,23 @@ export class FormatGrapheController {
     return this.dissocierPhaseJour.execute(editionId, phaseId, editionJourId);
   }
 
+  /** Tours de poule joués ce jour-là (spec planning-phase-sur-plusieurs-jours, P10). */
+  @Patch(':editionId/phases/:phaseId/jours/:editionJourId')
+  modifierToursUnJour(
+    @Param('editionId', ParseIntPipe) editionId: number,
+    @Param('phaseId', ParseIntPipe) phaseId: number,
+    @Param('editionJourId', ParseIntPipe) editionJourId: number,
+    @Body() dto: ModifierToursPhaseJourDto,
+  ) {
+    assertApiWritable();
+    return this.modifierToursPhaseJour.execute(
+      editionId,
+      phaseId,
+      editionJourId,
+      dto,
+    );
+  }
+
   // ─── Preset ───────────────────────────────────────────────────────────────
 
   @Post(':editionId/preset')
@@ -224,5 +256,40 @@ export class FormatGrapheController {
   ) {
     assertApiWritable();
     return this.genererPreset.execute(editionId, dto);
+  }
+
+  // ─── Affectation des équipes aux poules de la Phase 1 ────────────────────
+
+  @Get(':editionId/equipes-candidates')
+  listerEquipesCandidates(@Param('editionId', ParseIntPipe) editionId: number) {
+    return this.getEquipesCandidates.execute(editionId);
+  }
+
+  @Put(':editionId/places/:placeId/equipe')
+  affecterUneEquipe(
+    @Param('editionId', ParseIntPipe) editionId: number,
+    @Param('placeId', ParseIntPipe) placeId: number,
+    @Body() dto: AffecterEquipePlaceDto,
+  ) {
+    assertApiWritable();
+    return this.affecterEquipePlace.execute(editionId, placeId, dto);
+  }
+
+  @Put(':editionId/affectations')
+  enregistrerLeTirage(
+    @Param('editionId', ParseIntPipe) editionId: number,
+    @Body() dto: EnregistrerAffectationsDto,
+  ) {
+    assertApiWritable();
+    return this.enregistrerAffectations.execute(editionId, dto);
+  }
+
+  /** Suggestion non persistée : pas d'écriture, donc pas d'assertApiWritable. */
+  @Post(':editionId/affectations/proposition')
+  proposerUneRepartition(
+    @Param('editionId', ParseIntPipe) editionId: number,
+    @Body() dto: ProposerAffectationsDto,
+  ) {
+    return this.proposerAffectations.execute(editionId, dto);
   }
 }

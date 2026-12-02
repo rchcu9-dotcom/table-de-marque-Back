@@ -1,22 +1,24 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PlanningSimulationCacheService } from '../services/planning-simulation-cache.service';
-import { VerificationPlanningService } from '../services/verification-planning.service';
+import { ReverificationAjustementService } from '../services/reverification-ajustement.service';
 import { AjusterSimulationDto } from '../dto/ajuster-simulation.dto';
 import { SimulationResult } from '../../domain/entities/simulation-result.entity';
 import { MatchGenere } from '../../domain/entities/match-genere.entity';
-import { DEFAULT_NB_PATINOIRES } from '../services/default-parametres';
+
+/** Ré-export : le repli vit désormais dans le service de revérification (J1). */
+export { CONTEXTE_VERIFICATION_MINIMAL } from '../services/reverification-ajustement.service';
 
 /**
- * Ajustement manuel avant confirmation — marqué "(optionnel)" au §8 de la
- * spec. Mutation ponctuelle du cache + re-vérification seule, sans
- * ré-optimisation du placement repas/challenge (hors périmètre de cette
- * fonctionnalité annexe).
+ * Ajustement manuel d'un match avant confirmation. Mutation ponctuelle du
+ * cache + re-vérification avec le contexte complet de la simulation (spec
+ * planning-violations-1), sans ré-optimisation du placement repas/challenge ni
+ * recalcul du score. Annulable d'un pas (spec planning-violations-4, J3).
  */
 @Injectable()
 export class AjusterSimulationUseCase {
   constructor(
     private readonly cache: PlanningSimulationCacheService,
-    private readonly verificationPlanning: VerificationPlanningService,
+    private readonly reverification: ReverificationAjustementService,
   ) {}
 
   execute(
@@ -57,33 +59,17 @@ export class AjusterSimulationUseCase {
       original.is3v3,
       original.poule,
       original.phase,
+      // Recopiés tels quels (O14) : sans eux, la confirmation perdait le lien
+      // vers le match source des slots de placeholder.
+      original.refVainqueurProduit,
+      original.groupeId,
+      original.refPerdantProduit,
+      original.patinoire,
     );
 
     const matches = [...simulation.matches];
     matches[index] = ajuste;
 
-    const violations = this.verificationPlanning.verifier({
-      matches,
-      activites: simulation.activites,
-      jours: [], // la vérification horaire par jour est secondaire pour un ajustement ponctuel
-      delaiMinActivite: null,
-      nbPatinoires: DEFAULT_NB_PATINOIRES,
-      equipes: simulation.equipes,
-    });
-
-    const misAJour = new SimulationResult(
-      simulation.id,
-      simulation.editionId,
-      simulation.generatedAt,
-      simulation.score,
-      violations,
-      simulation.equipes,
-      matches,
-      simulation.activites,
-      simulation.mode,
-    );
-
-    this.cache.set(editionId, misAJour);
-    return misAJour;
+    return this.reverification.appliquer(editionId, simulation, { matches });
   }
 }

@@ -43,6 +43,32 @@ describe('PrismaPlanningMatchWriter', () => {
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     });
 
+    it("écrit DATEHEURE en heure murale de Paris (naïf), pas en UTC — 09:00 Paris reste 09:00", async () => {
+      const { prisma, tx } = makePrisma();
+      const writer = new PrismaPlanningMatchWriter(prisma as any);
+      const matches = [
+        makeMatchGenere({
+          numMatch: 1,
+          equipe1Ref: 'real:1',
+          equipe2Ref: 'real:2',
+          dateHeure: new Date('2027-05-29T07:00:00.000Z'), // 09:00 à Paris (UTC+2)
+        }),
+        makeMatchGenere({
+          numMatch: 2,
+          equipe1Ref: 'real:1',
+          equipe2Ref: 'real:2',
+          dateHeure: new Date('2027-01-16T08:00:00.000Z'), // 09:00 à Paris (UTC+1)
+        }),
+      ];
+
+      await writer.ecrireMatchs(matches, new Map([['real:1', 1], ['real:2', 2]]), 7);
+
+      const valeurs = (tx.$executeRaw as jest.Mock).mock.calls.map((c) => c.slice(1));
+      expect(valeurs[0]).toContain('2027-05-29 09:00:00');
+      expect(valeurs[1]).toContain('2027-01-16 09:00:00');
+      expect(valeurs.flat().some((v) => v instanceof Date)).toBe(false);
+    });
+
     it('ne crée aucun slot quand les deux côtés du match sont déjà résolus', async () => {
       const { prisma, tx } = makePrisma();
       const writer = new PrismaPlanningMatchWriter(prisma as any);

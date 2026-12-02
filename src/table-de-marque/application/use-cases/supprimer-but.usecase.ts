@@ -1,11 +1,5 @@
-import {
-  BadRequestException,
-  Inject,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { MatchLive } from '../../domain/entities/match-live.entity';
-import { MatchLiveEtat } from '../../domain/enums/match-live-etat.enum';
 import {
   MATCH_LIVE_REPOSITORY,
   MatchLiveRepository,
@@ -15,8 +9,11 @@ import {
   MatchButRepository,
 } from '../../domain/repositories/match-but.repository';
 import { MatchStreamService } from '@/hooks/match-stream.service';
-
-const DELETION_ALLOWED_ETATS = [MatchLiveEtat.EN_PAUSE, MatchLiveEtat.EN_COURS];
+import {
+  assertEvenementDuMatch,
+  chargerMatchSaisissable,
+} from '../services/match-saisissable';
+import { emettreMatchLive } from '../services/emettre-match-live';
 
 @Injectable()
 export class SupprimerButUseCase {
@@ -29,35 +26,18 @@ export class SupprimerButUseCase {
   ) {}
 
   async execute(numMatch: number, id: number): Promise<MatchLive> {
-    const existing = await this.matchLiveRepo.findByNumMatch(numMatch);
-    if (!existing) {
-      throw new NotFoundException(
-        `MatchLive introuvable pour le match ${numMatch}`,
-      );
-    }
-
-    if (!DELETION_ALLOWED_ETATS.includes(existing.etat)) {
-      throw new BadRequestException(
-        `La suppression d'un but n'est pas autorisée en état '${existing.etat}'`,
-      );
-    }
+    await chargerMatchSaisissable(this.matchLiveRepo, numMatch);
+    assertEvenementDuMatch(
+      await this.matchButRepo.findById(id),
+      numMatch,
+      'But',
+      id,
+    );
 
     await this.matchButRepo.delete(id);
 
     const updated = await this.matchLiveRepo.recomputeScore(numMatch);
-
-    this.streamService.emit({
-      type: 'match-live',
-      numMatch,
-      etat: updated.etat,
-      tempsEcouleSecondes: updated.tempsEcouleSecondes,
-      chronoEnCours: updated.chronoEnCours,
-      chronoDerniereMajAt: updated.chronoDerniereMajAt?.toISOString() ?? null,
-      score1: updated.score1Cache,
-      score2: updated.score2Cache,
-      timestamp: Date.now(),
-    });
-
+    emettreMatchLive(this.streamService, updated);
     return updated;
   }
 }

@@ -12,6 +12,7 @@ import {
   contientEmoji,
   normaliserEspaces,
   normaliserNomComplet,
+  normaliserGroupeRegional,
 } from '../../domain/equipe-referentiel-noms';
 import { normaliserLogoUrl } from '../../domain/equipe-referentiel-logo';
 import { toEquipeReferentielEntity } from '../../infrastructure/persistence/equipe-referentiel.mapper';
@@ -40,6 +41,9 @@ export class CreateEquipeReferentielUseCase {
           nom,
           nomComplet: normaliserNomComplet(nom, dto.nomComplet),
           logoUrl: normaliserLogoUrl(dto.logoUrl),
+          ...(dto.groupeRegional !== undefined
+            ? { groupeRegional: normaliserGroupeRegional(dto.groupeRegional) }
+            : {}),
           active: true, // était `false` — la validation préalable obligatoire est retirée
         },
       });

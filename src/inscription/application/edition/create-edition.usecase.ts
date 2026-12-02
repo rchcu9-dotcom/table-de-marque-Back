@@ -86,7 +86,9 @@ export class CreateEditionUseCase {
         dureeSurfacageMin: dto.dureeSurfacageMin ?? 20,
         dureeMatchPouleMin: dto.dureeMatchPouleMin ?? 27,
         dureeMatchFinalMin: dto.dureeMatchFinalMin ?? 33,
-        affichagePlanningPublic: dto.affichagePlanningPublic ?? false,
+        // Toujours non publiée : seules publier-planning / depublier-planning
+        // modifient ce champ (spec cloture-2, C11).
+        affichagePlanningPublic: false,
         msgBienvenue: dto.msgBienvenue ?? editionActive?.msgBienvenue ?? null,
         msgFaisonsConnaissance:
           dto.msgFaisonsConnaissance ??

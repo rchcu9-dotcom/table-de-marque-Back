@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { DemarrerTournoiUseCase } from './demarrer-tournoi.usecase';
 import type { InscriptionPrismaService } from '../../infrastructure/persistence/inscription-prisma.service';
 
@@ -48,16 +52,23 @@ function makeRawEdition(overrides: { id?: number; etape?: string } = {}) {
   };
 }
 
-function makePrisma(overrides: {
-  findUnique?: jest.Mock;
-  update?: jest.Mock;
-} = {}): InscriptionPrismaService {
+function makePrisma(
+  overrides: {
+    findUnique?: jest.Mock;
+    updateMany?: jest.Mock;
+    findUniqueOrThrow?: jest.Mock;
+  } = {},
+) {
+  const inscEdition = {
+    findUnique: overrides.findUnique ?? jest.fn(),
+    updateMany: overrides.updateMany ?? jest.fn(),
+    findUniqueOrThrow: overrides.findUniqueOrThrow ?? jest.fn(),
+    update: jest.fn(),
+  };
   return {
-    inscEdition: {
-      findUnique: overrides.findUnique ?? jest.fn(),
-      update: overrides.update ?? jest.fn(),
-    },
-  } as unknown as InscriptionPrismaService;
+    prisma: { inscEdition } as unknown as InscriptionPrismaService,
+    inscEdition,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -66,7 +77,7 @@ function makePrisma(overrides: {
 
 describe('DemarrerTournoiUseCase', () => {
   it("lève NotFoundException quand l'édition n'existe pas", async () => {
-    const prisma = makePrisma({ findUnique: jest.fn().mockResolvedValue(null) });
+    const { prisma } = makePrisma({ findUnique: jest.fn().mockResolvedValue(null) });
     const useCase = new DemarrerTournoiUseCase(prisma);
 
     await expect(useCase.execute(999)).rejects.toThrow(NotFoundException);
@@ -75,36 +86,59 @@ describe('DemarrerTournoiUseCase', () => {
   it.each(['CREEE', 'INSCRIPTIONS_OUVERTES', 'TOURNOI_DEMARRE'])(
     "lève BadRequestException quand l'étape courante est %s (pas CLOTUREE) et n'écrit rien",
     async (etape) => {
-      const update = jest.fn();
-      const prisma = makePrisma({
+      const { prisma, inscEdition } = makePrisma({
         findUnique: jest.fn().mockResolvedValue(makeRawEdition({ etape })),
-        update,
       });
       const useCase = new DemarrerTournoiUseCase(prisma);
 
       await expect(useCase.execute(1)).rejects.toThrow(BadRequestException);
-      expect(update).not.toHaveBeenCalled();
+      expect(inscEdition.updateMany).not.toHaveBeenCalled();
+      expect(inscEdition.update).not.toHaveBeenCalled();
     },
   );
 
-  it('transitionne CLOTUREE -> TOURNOI_DEMARRE et retourne l\'édition mappée', async () => {
-    const update = jest
-      .fn()
-      .mockResolvedValue(makeRawEdition({ id: 1, etape: 'TOURNOI_DEMARRE' }));
-    const prisma = makePrisma({
-      findUnique: jest.fn().mockResolvedValue(makeRawEdition({ id: 1, etape: 'CLOTUREE' })),
-      update,
+  it("transitionne CLOTUREE -> TOURNOI_DEMARRE (planning publié, mise à jour conditionnelle) et retourne l'édition mappée", async () => {
+    const { prisma, inscEdition } = makePrisma({
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({ ...makeRawEdition({ id: 1, etape: 'CLOTUREE' }), affichagePlanningPublic: true }),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUniqueOrThrow: jest
+        .fn()
+        .mockResolvedValue(makeRawEdition({ id: 1, etape: 'TOURNOI_DEMARRE' })),
     });
     const useCase = new DemarrerTournoiUseCase(prisma);
 
     const result = await useCase.execute(1);
 
-    expect(update).toHaveBeenCalledWith({
-      where: { id: 1 },
+    expect(inscEdition.updateMany).toHaveBeenCalledWith({
+      where: { id: 1, etape: 'CLOTUREE', affichagePlanningPublic: true },
       data: { etape: 'TOURNOI_DEMARRE' },
+    });
+    expect(inscEdition.findUniqueOrThrow).toHaveBeenCalledWith({
+      where: { id: 1 },
       include: { anneesAge: true },
     });
     expect(result.etape).toBe('TOURNOI_DEMARRE');
     expect(result.id).toBe(1);
+  });
+
+  // G1 (spec cloture-2, C6) : défense en profondeur, y compris en cas de dépublication concurrente.
+  it('409 PLANNING_NON_PUBLIE quand le planning n\'est pas publié (count = 0), sans relire', async () => {
+    const { prisma, inscEdition } = makePrisma({
+      findUnique: jest.fn().mockResolvedValue(makeRawEdition({ etape: 'CLOTUREE' })),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    });
+    const useCase = new DemarrerTournoiUseCase(prisma);
+
+    const erreur = await useCase.execute(1).catch((e: unknown) => e);
+
+    expect(erreur).toBeInstanceOf(ConflictException);
+    expect((erreur as ConflictException).getResponse()).toMatchObject({
+      statusCode: 409,
+      code: 'PLANNING_NON_PUBLIE',
+      message: "Publiez d'abord le planning.",
+    });
+    expect(inscEdition.findUniqueOrThrow).not.toHaveBeenCalled();
   });
 });

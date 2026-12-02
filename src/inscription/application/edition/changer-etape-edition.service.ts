@@ -7,6 +7,10 @@ import { InscriptionPrismaService } from '../../infrastructure/persistence/inscr
 import { Edition } from '../../domain/entities/edition.entity';
 import { EditionEtape } from '../../domain/enums/edition-etape.enum';
 import { estTransitionAutorisee } from '../../domain/edition-transitions';
+import {
+  MESSAGE_PLANNING_PUBLIE,
+  reouvertureBloqueeParPublication,
+} from '../../domain/edition-regles';
 import { toEditionEntity } from '../../infrastructure/persistence/edition.mapper';
 
 export type CibleEtape =
@@ -38,10 +42,26 @@ export class ChangerEtapeEditionService {
       throw new ConflictException(message);
     }
 
+    // G2 (spec cloture-2) : rouvrir est refusé tant que le planning est publié.
+    const reouverture =
+      depart === 'CLOTUREE' && cible === 'INSCRIPTIONS_OUVERTES';
+    if (
+      reouvertureBloqueeParPublication(
+        depart,
+        cible,
+        existing.affichagePlanningPublic === true,
+      )
+    ) {
+      throw new ConflictException(MESSAGE_PLANNING_PUBLIE);
+    }
+
     // Mise à jour conditionnelle sur l'état lu : évite qu'un double clic ou
-    // deux organisateurs simultanés n'écrasent un état intermédiaire.
+    // deux organisateurs simultanés n'écrasent un état intermédiaire (et, pour
+    // la réouverture, une publication concurrente du planning).
     const { count } = await this.prisma.inscEdition.updateMany({
-      where: { id, etape: depart },
+      where: reouverture
+        ? { id, etape: depart, affichagePlanningPublic: false }
+        : { id, etape: depart },
       data: { etape: cible },
     });
     if (count === 0) {

@@ -59,11 +59,11 @@ describe('GetMatchLiveUseCase', () => {
     });
 
     describe('calcul du flag active des pénalités', () => {
-      it('marque une pénalité active si tempsEcoule - tempsJeuDebut < dureeMinutes * 60', async () => {
-        // tempsEcouleSecondes = 200, tempsJeuDebut = 100, dureeMinutes = 2 (120s)
+      it('marque une pénalité active si tempsEcoule - tempsJeuDebut < dureeSecondes', async () => {
+        // tempsEcouleSecondes = 200, tempsJeuDebut = 100, dureeSecondes = 120
         // 200 - 100 = 100 < 120 → active = true
         const existing = makeMatchLive({ etat: MatchLiveEtat.EN_PAUSE, tempsEcouleSecondes: 200 });
-        const penalite = makeMatchPenalite({ tempsJeuDebut: 100, dureeMinutes: 2 });
+        const penalite = makeMatchPenalite({ tempsJeuDebut: 100, dureeSecondes: 120 });
         const { useCase } = makeUseCase(
           { findByNumMatch: jest.fn().mockResolvedValue(existing) },
           { findByNumMatch: jest.fn().mockResolvedValue([]) },
@@ -75,11 +75,11 @@ describe('GetMatchLiveUseCase', () => {
         expect(result.penalites[0].active).toBe(true);
       });
 
-      it('marque une pénalité expirée si tempsEcoule - tempsJeuDebut >= dureeMinutes * 60', async () => {
-        // tempsEcouleSecondes = 300, tempsJeuDebut = 60, dureeMinutes = 2 (120s)
+      it('marque une pénalité expirée si tempsEcoule - tempsJeuDebut >= dureeSecondes', async () => {
+        // tempsEcouleSecondes = 300, tempsJeuDebut = 60, dureeSecondes = 120
         // 300 - 60 = 240 >= 120 → active = false
         const existing = makeMatchLive({ etat: MatchLiveEtat.EN_PAUSE, tempsEcouleSecondes: 300 });
-        const penalite = makeMatchPenalite({ tempsJeuDebut: 60, dureeMinutes: 2 });
+        const penalite = makeMatchPenalite({ tempsJeuDebut: 60, dureeSecondes: 120 });
         const { useCase } = makeUseCase(
           { findByNumMatch: jest.fn().mockResolvedValue(existing) },
           { findByNumMatch: jest.fn().mockResolvedValue([]) },
@@ -91,11 +91,28 @@ describe('GetMatchLiveUseCase', () => {
         expect(result.penalites[0].active).toBe(false);
       });
 
+      it.each([
+        [189, true],
+        [190, false],
+      ])('durée non entière en minutes (1 min 30) : temps %i → active=%s', async (temps, attendu) => {
+        const existing = makeMatchLive({ etat: MatchLiveEtat.EN_PAUSE, tempsEcouleSecondes: temps });
+        const penalite = makeMatchPenalite({ tempsJeuDebut: 100, dureeSecondes: 90 });
+        const { useCase } = makeUseCase(
+          { findByNumMatch: jest.fn().mockResolvedValue(existing) },
+          { findByNumMatch: jest.fn().mockResolvedValue([]) },
+          { findByNumMatch: jest.fn().mockResolvedValue([penalite]) },
+        );
+
+        const result = await useCase.execute(1);
+
+        expect(result.penalites[0].active).toBe(attendu);
+      });
+
       it('marque une pénalité exactement à l\'expiration comme inactive (limite)', async () => {
-        // tempsEcouleSecondes = 220, tempsJeuDebut = 100, dureeMinutes = 2 (120s)
+        // tempsEcouleSecondes = 220, tempsJeuDebut = 100, dureeSecondes = 120
         // 220 - 100 = 120 >= 120 → active = false
         const existing = makeMatchLive({ etat: MatchLiveEtat.EN_PAUSE, tempsEcouleSecondes: 220 });
-        const penalite = makeMatchPenalite({ tempsJeuDebut: 100, dureeMinutes: 2 });
+        const penalite = makeMatchPenalite({ tempsJeuDebut: 100, dureeSecondes: 120 });
         const { useCase } = makeUseCase(
           { findByNumMatch: jest.fn().mockResolvedValue(existing) },
           { findByNumMatch: jest.fn().mockResolvedValue([]) },

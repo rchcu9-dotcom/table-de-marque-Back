@@ -4,7 +4,6 @@ import type { GetEditionCouranteUseCase } from '../../application/edition/get-ed
 import type { GetEditionEnPreparationUseCase } from '../../application/edition/get-edition-en-preparation.usecase';
 import type { CreateEditionUseCase } from '../../application/edition/create-edition.usecase';
 import type { UpdateEditionUseCase } from '../../application/edition/update-edition.usecase';
-import type { DemarrerTournoiUseCase } from '../../application/edition/demarrer-tournoi.usecase';
 import type { OuvrirInscriptionsUseCase } from '../../application/edition/ouvrir-inscriptions.usecase';
 import type { CloturerInscriptionsUseCase } from '../../application/edition/cloturer-inscriptions.usecase';
 import type { RevenirEnPreparationUseCase } from '../../application/edition/revenir-en-preparation.usecase';
@@ -28,7 +27,6 @@ describe('EditionController', () => {
     } as unknown as GetEditionEnPreparationUseCase;
     const createEdition = { execute: jest.fn() } as unknown as CreateEditionUseCase;
     const updateEdition = { execute: jest.fn() } as unknown as UpdateEditionUseCase;
-    const demarrerTournoi = { execute: jest.fn() } as unknown as DemarrerTournoiUseCase;
     const ouvrirInscriptions = { execute: jest.fn() } as unknown as OuvrirInscriptionsUseCase;
     const cloturerInscriptions = { execute: jest.fn() } as unknown as CloturerInscriptionsUseCase;
     const revenirEnPreparation = {
@@ -40,7 +38,6 @@ describe('EditionController', () => {
       getEditionEnPreparation,
       createEdition,
       updateEdition,
-      demarrerTournoi,
       ouvrirInscriptions,
       cloturerInscriptions,
       revenirEnPreparation,
@@ -52,7 +49,6 @@ describe('EditionController', () => {
       getEditionEnPreparation,
       createEdition,
       updateEdition,
-      demarrerTournoi,
       ouvrirInscriptions,
       cloturerInscriptions,
       revenirEnPreparation,
@@ -127,24 +123,9 @@ describe('EditionController', () => {
     });
   });
 
-  describe('demarrer()', () => {
-    it("exige le rôle ORGANISATEUR (métadonnée @Roles posée sur la route)", () => {
-      const roles = Reflect.getMetadata(ROLES_KEY, EditionController.prototype.demarrer);
-      expect(roles).toEqual(['ORGANISATEUR']);
-    });
-
-    it('délègue à DemarrerTournoiUseCase.execute avec l\'id parsé et retourne son résultat', async () => {
-      const { controller, demarrerTournoi } = makeController();
-      (demarrerTournoi.execute as jest.Mock).mockResolvedValue({
-        id: 1,
-        etape: 'TOURNOI_DEMARRE',
-      });
-
-      const result = await controller.demarrer(1);
-
-      expect(demarrerTournoi.execute).toHaveBeenCalledWith(1);
-      expect(result).toEqual({ id: 1, etape: 'TOURNOI_DEMARRE' });
-    });
+  // POST editions/:id/demarrer-tournoi est porté par ClotureController (spec cloture-2, C1).
+  it("ne porte plus la route demarrer-tournoi", () => {
+    expect((EditionController.prototype as unknown as Record<string, unknown>).demarrer).toBeUndefined();
   });
 
   describe('ouvrir()', () => {

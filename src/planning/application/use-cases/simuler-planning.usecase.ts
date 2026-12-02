@@ -1,4 +1,9 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Optional,
+} from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { PlanningPrismaService } from '../../infrastructure/persistence/planning-prisma.service';
 import {
@@ -16,7 +21,10 @@ import { GenerationMatchsService } from '../services/generation-matchs.service';
 import { GenerationMatchsGrapheService } from '../services/generation-matchs-graphe.service';
 import { FormatGrapheValidationService } from '../services/format-graphe-validation.service';
 import { PlacementActivitesService } from '../services/placement-activites.service';
-import { VerificationPlanningService } from '../services/verification-planning.service';
+import {
+  ContexteVerification,
+  VerificationPlanningService,
+} from '../services/verification-planning.service';
 import { PlanningSimulationCacheService } from '../services/planning-simulation-cache.service';
 import { NumeroMatchAllocator } from '../services/numero-match-allocator';
 import { SimulerPlanningDto } from '../dto/simuler-planning.dto';
@@ -32,9 +40,12 @@ import {
   DEFAULT_NB_EQUIPES_QUALIFIEES_PAR_POULE,
   DEFAULT_NB_PATINOIRES,
   DEFAULT_NB_POULES,
-  buildDefaultMinGap,
+  delaiMinActiviteEffectif,
 } from '../services/default-parametres';
 import { GetFormatGrapheUseCase } from './format-graphe/get-format-graphe.usecase';
+import { SurfacageGenere } from '../../domain/entities/surfacage-genere.entity';
+import { mecaniqueGroupe } from '../../domain/entities/format/format-groupe.entity';
+import { placesAffectablesPhase1 } from '../../domain/regles/equipes-retenues';
 
 @Injectable()
 export class SimulerPlanningUseCase {
@@ -104,26 +115,46 @@ export class SimulerPlanningUseCase {
     // figés 'repas'/'challenge').
     const activitesCatalogue =
       await this.getActivitesCatalogue.execute(editionId);
-    const repasCatalogue =
-      activitesCatalogue.find((a) => a.label === 'Repas') ??
-      activitesCatalogue[0];
-    const challengeCatalogue =
-      activitesCatalogue.find((a) => a.label === 'Challenge') ??
-      activitesCatalogue[1] ??
-      activitesCatalogue[0];
-    const delaiMinActivite =
-      parametres.delaiMinActivite ??
-      (repasCatalogue && challengeCatalogue
-        ? buildDefaultMinGap(repasCatalogue.id, challengeCatalogue.id)
-        : {});
+    const delaiMinActivite = delaiMinActiviteEffectif(
+      parametres.delaiMinActivite,
+      activitesCatalogue,
+    );
     if (parametres.delaiMinActivite == null)
       parametresParDefautUtilises.push('delaiMinActivite');
 
     const nbEquipesCible = dto.nbEquipesCible ?? parametres.nbPlacesMax;
-    const { equipes, nbFictif } = await this.equipesSimulation.resoudre(
-      editionId,
-      nbEquipesCible,
+    // Graphe chargé avant la résolution des équipes : les affectations de la
+    // Phase 1 (tirage des poules) déterminent les équipes retenues.
+    const moteurGrapheDisponible = !!(
+      this.getFormatGraphe &&
+      this.generationMatchsGraphe &&
+      this.formatGrapheValidation
     );
+    const grapheCharge = moteurGrapheDisponible
+      ? await this.getFormatGraphe.execute(editionId)
+      : null;
+    const grapheActif =
+      grapheCharge && grapheCharge.phases.length > 0 ? grapheCharge : null;
+
+    const { equipes, nbFictif, affectationParPlace, nbNonSynchronisees } =
+      await this.equipesSimulation.resoudre(
+        editionId,
+        nbEquipesCible,
+        grapheActif,
+      );
+
+    // Avec un graphe, l'effectif = places de la Phase 1 : un nb d'équipes cible
+    // différent ne peut pas s'appliquer sans changer la formule. On le signale
+    // au lieu de l'ignorer en silence.
+    const nbPlacesFormat = grapheActif
+      ? placesAffectablesPhase1(grapheActif).length
+      : null;
+    const nbEquipesCibleIgnore =
+      dto.nbEquipesCible != null &&
+      nbPlacesFormat != null &&
+      dto.nbEquipesCible !== nbPlacesFormat
+        ? { demande: dto.nbEquipesCible, nbPlacesFormat }
+        : undefined;
 
     const [max5v5, max3v3] = await Promise.all([
       this.prisma.taMatch.aggregate({
@@ -144,21 +175,33 @@ export class SimulerPlanningUseCase {
     let generationResult: {
       matches: import('../../domain/entities/match-genere.entity').MatchGenere[];
       qualifies: import('../services/generation-matchs.service').Qualifie[];
+      surfacages?: SurfacageGenere[];
     };
     let joursFinale: InscEditionJour[];
+    // Groupes « poule » (plus de 2 places) du graphe : le délai de clôture
+    // s'applique à leurs classements (O7, O12).
+    let groupesPoule = new Set<number>();
+    // Noms des groupes du graphe, pour nommer le groupe source dans les
+    // violations de dépendance (spec planning-violations-2, M7).
+    let nomsGroupes = new Map<number, string>();
 
     if (
-      this.getFormatGraphe &&
+      moteurGrapheDisponible &&
       this.generationMatchsGraphe &&
       this.formatGrapheValidation
     ) {
-      const graphe = await this.getFormatGraphe.execute(editionId);
-      if (graphe.phases.length > 0) {
+      const graphe = grapheActif;
+      if (graphe) {
         // Valider le graphe avant génération
-        const validationResult =
-          this.formatGrapheValidation.validerActivable(graphe);
+        // Jours transmis pour nommer J1, J2… dans les erreurs de tours par jour.
+        const validationResult = this.formatGrapheValidation.validerActivable(
+          graphe,
+          jours,
+        );
         if (!validationResult.valide) {
-          throw new Error(
+          // 400 et non 500 : une formule incohérente est une erreur de saisie
+          // (spec planning-phase-sur-plusieurs-jours, critère 3, P6).
+          throw new BadRequestException(
             `Graphe de compétition invalide pour la génération :\n${validationResult.erreurs.join('\n')}`,
           );
         }
@@ -178,7 +221,22 @@ export class SimulerPlanningUseCase {
           dureeInterMatchMin,
           nbPatinoires,
           allocator,
+          affectationParPlace,
+          surfacageTousLesNMatchs: parametres.surfacageTousLesNMatchs,
+          surfacageAvantFinale: parametres.surfacageAvantFinale,
+          delaiClotureClassementMin: parametres.delaiClotureClassementMin,
         });
+        groupesPoule = new Set(
+          graphe.groupes
+            .filter((g) => mecaniqueGroupe(g) !== 'MATCH_UNIQUE')
+            .map((g) => g.id),
+        );
+        nomsGroupes = new Map(graphe.groupes.map((g) => [g.id, g.nom]));
+        // Ordonnancement sur la patinoire (O13) : jamais de défaut silencieux.
+        if (parametres.surfacageTousLesNMatchs == null)
+          parametresParDefautUtilises.push(
+            'surfacageTousLesNMatchs (surfaçage après chaque match)',
+          );
         // Pour le placement des repas, on utilise tous les jours sauf le premier
         joursFinale = jours.slice(1);
       } else {
@@ -217,6 +275,7 @@ export class SimulerPlanningUseCase {
     }
 
     const { matches, qualifies } = generationResult;
+    const surfacages = generationResult.surfacages ?? [];
 
     // Créneaux d'activité LIBRE de l'édition (saisis manuellement par
     // l'admin, cf. spec §2.3/§2.5) — regroupés par date pour les rattacher
@@ -284,14 +343,28 @@ export class SimulerPlanningUseCase {
       slack: scoreBrassage.slack + scoreFinale.slack,
     };
 
-    const violations = this.verificationPlanning.verifier({
-      matches,
-      activites,
+    // Contexte de vérification construit une seule fois (spec
+    // planning-violations-1, A5) : la simulation et ses ajustements
+    // ultérieurs vérifient avec le même objet, conservé dans le cache.
+    const contexte: ContexteVerification = {
       jours,
       delaiMinActivite,
       nbPatinoires,
+      delaiClotureClassementMin: parametres.delaiClotureClassementMin,
+      groupesPoule,
+      nomsGroupes,
+    };
+
+    // Une seule vérification (spec planning-violations-3, S7) : texte et
+    // violations structurées, message === violations[i] par construction.
+    const violationsDetail = this.verificationPlanning.verifierDetail({
+      matches,
+      activites,
       equipes,
+      surfacages,
+      ...contexte,
     });
+    const violations = violationsDetail.map((v) => v.message);
 
     const result = new SimulationResult(
       randomUUID(),
@@ -305,10 +378,14 @@ export class SimulerPlanningUseCase {
       {
         parametresParDefautUtilises,
         effectifComplete: nbFictif > 0,
+        nbNonSynchronisees,
+        ...(nbEquipesCibleIgnore ? { nbEquipesCibleIgnore } : {}),
       },
+      surfacages,
+      violationsDetail,
     );
 
-    this.cache.set(editionId, result);
+    this.cache.set(editionId, result, contexte);
     return result;
   }
 

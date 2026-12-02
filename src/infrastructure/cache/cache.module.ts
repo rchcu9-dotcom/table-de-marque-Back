@@ -50,6 +50,11 @@ export class CacheWarmupService implements OnModuleInit, OnModuleDestroy {
     if (this.timer) clearInterval(this.timer);
   }
 
+  /** Préchauffage ponctuel, même si le préchauffage périodique est désactivé (après une invalidation). */
+  async rechauffer(): Promise<void> {
+    await this.runWarmup();
+  }
+
   private async runWarmup() {
     try {
       const matches = await this.cache.staleWhileRevalidate('matches', () =>
@@ -87,6 +92,6 @@ export class CacheWarmupService implements OnModuleInit, OnModuleDestroy {
 @Module({
   imports: [PersistenceModule],
   providers: [CacheStore, CacheSnapshotService, CacheWarmupService],
-  exports: [CacheSnapshotService],
+  exports: [CacheSnapshotService, CacheWarmupService],
 })
 export class CacheModule {}

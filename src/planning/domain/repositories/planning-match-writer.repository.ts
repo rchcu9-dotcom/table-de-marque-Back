@@ -1,5 +1,7 @@
+import type { Prisma } from '@prisma/client';
 import { MatchGenere } from '../entities/match-genere.entity';
 import { PlacementCote } from '../entities/planning-match-slot.entity';
+import { SurfacageGenere } from '../entities/surfacage-genere.entity';
 
 export const PLANNING_MATCH_WRITER = Symbol('PLANNING_MATCH_WRITER');
 
@@ -21,10 +23,17 @@ export type EquipesMatch = {
  * la confirmation étant bloquée tant qu'il en reste (cf. confirmer-planning.usecase).
  */
 export abstract class PlanningMatchWriter {
+  /**
+   * Écrit les matchs et, dans la même transaction, les surfaçages en lignes
+   * SURFACAGE de TA_MATCHS (convention 2026 : MATCH_CASE -1, EQUIPE1
+   * 'SURFACAGE', SURFACAGE = 1 — spec planning-ordonnancement-patinoire-et-
+   * surfacage O11). Renvoie le nombre de matchs écrits (surfaçages exclus).
+   */
   abstract ecrireMatchs(
     matches: MatchGenere[],
     equipeIdByRef: Map<string, number>,
     editionId: number,
+    surfacages?: SurfacageGenere[],
   ): Promise<number>;
 
   /**
@@ -37,6 +46,31 @@ export abstract class PlanningMatchWriter {
     cote: PlacementCote,
     equipeId: number,
     equipeNom: string,
+  ): Promise<void>;
+
+  /**
+   * Validation d'un résultat (spec tdm-validation-resultat-et-impact §2.2) :
+   * SCORE1/SCORE2, ECART et ETAT = 'x' (terminé). `tx` : transaction de validation (ADR-007).
+   */
+  abstract ecrireResultat(
+    numMatch: number,
+    score1: number,
+    score2: number,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void>;
+
+  /** Réouverture : SCORE1/SCORE2 = NULL, ECART = '', ETAT = '' (match planifié). */
+  abstract effacerResultat(
+    numMatch: number,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void>;
+
+  /** Dé-résolution d'un côté : EQUIPE_ID{cote} = NULL, EQUIPE{cote} = libellé du placeholder. */
+  abstract annulerSlot(
+    numMatch: number,
+    cote: PlacementCote,
+    libellePlaceholder: string,
+    tx?: Prisma.TransactionClient,
   ): Promise<void>;
 
   /**

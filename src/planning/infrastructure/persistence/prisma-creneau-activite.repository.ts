@@ -86,6 +86,7 @@ export class PrismaCreneauActiviteRepository implements CreneauActiviteRepositor
           data: {
             equipeId: assignation.equipeId,
             equipeLabel: assignation.equipeLabel,
+            heureDebut: assignation.heureDebut,
             statut: 'CONFIRME',
           },
         });
@@ -94,6 +95,43 @@ export class PrismaCreneauActiviteRepository implements CreneauActiviteRepositor
     });
     void editionId;
     return updated;
+  }
+
+  async remplacerGrille(
+    editionId: number,
+    cible: { activiteId: number; date: Date },
+    supprimerLibres: boolean,
+    creneaux: CreneauActiviteData[],
+  ): Promise<{ supprimes: number; crees: CreneauActivite[] }> {
+    return this.prisma.$transaction(async (tx) => {
+      const supprimes = supprimerLibres
+        ? (
+            await tx.creneauActivite.deleteMany({
+              where: {
+                editionId,
+                activiteId: cible.activiteId,
+                date: cible.date,
+                statut: 'LIBRE',
+              },
+            })
+          ).count
+        : 0;
+      // create ligne par ligne (≤ 200) : createMany ne rend pas les ids sous MySQL.
+      const crees: CreneauActivite[] = [];
+      for (const c of creneaux) {
+        const row = await tx.creneauActivite.create({
+          data: {
+            editionId,
+            activiteId: c.activiteId,
+            date: c.date,
+            heureDebut: c.heureDebut,
+            dureeMin: c.dureeMin,
+          },
+        });
+        crees.push(this.toEntity(row));
+      }
+      return { supprimes, crees };
+    });
   }
 
   private toEntity(row: {

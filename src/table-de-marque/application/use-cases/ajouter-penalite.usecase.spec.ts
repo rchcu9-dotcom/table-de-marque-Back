@@ -1,11 +1,18 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { AjouterPenaliteUseCase } from './ajouter-penalite.usecase';
+import {
+  ConflictException,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import { AjouterPenaliteUseCase, saisiePenaliteAvecDuree } from './ajouter-penalite.usecase';
 import { MatchLiveEtat } from '../../domain/enums/match-live-etat.enum';
 import {
+  makeControleService,
   makeMatchLive,
   makeMatchLiveRepo,
-  makeMatchPenaliteRepo,
   makeMatchPenalite,
+  makeMatchPenaliteRepo,
+  makeReglesMatch,
+  makeReglesService,
   makeStreamService,
 } from './__fixtures__/match-live.fixtures';
 import { AjouterPenaliteDto } from '../dto/ajouter-penalite.dto';
@@ -13,95 +20,109 @@ import { AjouterPenaliteDto } from '../dto/ajouter-penalite.dto';
 const DTO: AjouterPenaliteDto = {
   equipeId: 10,
   joueurId: 101,
-  typePenaliteCode: 'MIN2',
-  dureeMinutes: 2,
-  tempsJeuDebut: 300,
+  typePenaliteCode: 'mineure',
+  tempsJeuDebut: 240,
 };
 
 function makeUseCase(
-  liveRepoOverrides: Parameters<typeof makeMatchLiveRepo>[0] = {},
-  penaliteRepoOverrides: Parameters<typeof makeMatchPenaliteRepo>[0] = {},
+  etat: MatchLiveEtat | null = MatchLiveEtat.EN_PAUSE,
+  controle = makeControleService(),
 ) {
-  const matchLiveRepo = makeMatchLiveRepo(liveRepoOverrides);
-  const matchPenaliteRepo = makeMatchPenaliteRepo(penaliteRepoOverrides);
+  const matchLiveRepo = makeMatchLiveRepo({
+    findByNumMatch: jest.fn().mockResolvedValue(etat ? makeMatchLive({ etat, score1Cache: 1 }) : null),
+  });
+  const matchPenaliteRepo = makeMatchPenaliteRepo({
+    create: jest.fn().mockResolvedValue(makeMatchPenalite({ dureeSecondes: 60 })),
+  });
   const streamService = makeStreamService();
   const useCase = new AjouterPenaliteUseCase(
     matchLiveRepo as any,
     matchPenaliteRepo as any,
     streamService as any,
+    makeReglesService() as any,
+    controle as any,
   );
-  return { useCase, matchLiveRepo, matchPenaliteRepo, streamService };
+  return { useCase, matchPenaliteRepo, streamService, controle };
 }
 
+describe('saisiePenaliteAvecDuree', () => {
+  const regles = makeReglesMatch();
+
+  it('durée saisie : conservée', () => {
+    expect(saisiePenaliteAvecDuree({ ...DTO, dureeSecondes: 90 }, regles).dureeSecondes).toBe(90);
+  });
+
+  it.each([
+    ['mineure', 60],
+    ['majeure', 300],
+    ['meconduite', 600],
+  ])('durée absente, type %s → défaut de l’édition (%i s)', (code, attendu) => {
+    expect(saisiePenaliteAvecDuree({ ...DTO, typePenaliteCode: code }, regles).dureeSecondes).toBe(attendu);
+  });
+
+  it('type inconnu sans durée → 0 (refusé ensuite par le contrôle)', () => {
+    expect(saisiePenaliteAvecDuree({ ...DTO, typePenaliteCode: 'xxx' }, regles).dureeSecondes).toBe(0);
+  });
+});
+
 describe('AjouterPenaliteUseCase', () => {
-  describe('execute()', () => {
-    it('crée la pénalité en EN_PAUSE et retourne la pénalité créée', async () => {
-      const existing = makeMatchLive({ etat: MatchLiveEtat.EN_PAUSE });
-      const penalite = makeMatchPenalite({ typePenaliteCode: 'MIN2', dureeMinutes: 2 });
-      const { useCase, matchPenaliteRepo } = makeUseCase(
-        { findByNumMatch: jest.fn().mockResolvedValue(existing) },
-        { create: jest.fn().mockResolvedValue(penalite) },
-      );
+  it('critère 2 : mineure sans durée (édition U11) → créée à 60 s', async () => {
+    const { useCase, matchPenaliteRepo, controle } = makeUseCase();
 
-      const result = await useCase.execute(1, DTO);
+    const result = await useCase.execute(1, DTO);
 
-      expect(matchPenaliteRepo.create).toHaveBeenCalledTimes(1);
-      expect(matchPenaliteRepo.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          numMatch: 1,
-          equipeId: DTO.equipeId,
-          joueurId: DTO.joueurId,
-          typePenaliteCode: DTO.typePenaliteCode,
-          dureeMinutes: DTO.dureeMinutes,
-          tempsJeuDebut: DTO.tempsJeuDebut,
-        }),
-      );
-      expect(result.typePenaliteCode).toBe('MIN2');
+    const attendu = {
+      equipeId: 10,
+      joueurId: 101,
+      typePenaliteCode: 'mineure',
+      dureeSecondes: 60,
+      tempsJeuDebut: 240,
+    };
+    expect(controle.verifierPenalite).toHaveBeenCalledWith(1, attendu, makeReglesMatch());
+    expect(matchPenaliteRepo.create).toHaveBeenCalledWith({ numMatch: 1, ...attendu });
+    expect(result.dureeSecondes).toBe(60);
+  });
+
+  it('durée libre 1,5 min transmise telle quelle', async () => {
+    const { useCase, matchPenaliteRepo } = makeUseCase();
+    await useCase.execute(1, { ...DTO, dureeSecondes: 90 });
+    expect(matchPenaliteRepo.create).toHaveBeenCalledWith(expect.objectContaining({ dureeSecondes: 90 }));
+  });
+
+  it('émet match-live (sans changement de score)', async () => {
+    const { useCase, streamService } = makeUseCase();
+    await useCase.execute(1, DTO);
+    expect(streamService.emit).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'match-live', numMatch: 1, score1: 1 }),
+    );
+  });
+
+  it('TERMINE : autorisé', async () => {
+    const { useCase, matchPenaliteRepo } = makeUseCase(MatchLiveEtat.TERMINE);
+    await useCase.execute(1, DTO);
+    expect(matchPenaliteRepo.create).toHaveBeenCalled();
+  });
+
+  it.each([MatchLiveEtat.EN_COURS, MatchLiveEtat.ANNONCE, MatchLiveEtat.PLANIFIE])('%s → 409', async (etat) => {
+    const { useCase, matchPenaliteRepo } = makeUseCase(etat);
+    await expect(useCase.execute(1, DTO)).rejects.toThrow(ConflictException);
+    expect(matchPenaliteRepo.create).not.toHaveBeenCalled();
+  });
+
+  it('sans MatchLive → 404', async () => {
+    const { useCase } = makeUseCase(null);
+    await expect(useCase.execute(1, DTO)).rejects.toThrow(NotFoundException);
+  });
+
+  it('contrôle bloquant → 422, rien n’est créé', async () => {
+    const controle = makeControleService({
+      verifierPenalite: jest
+        .fn()
+        .mockRejectedValue(new UnprocessableEntityException({ code: 'DUREE_PENALITE_INVALIDE' })),
     });
-
-    it('émet un événement SSE match-live après la création de la pénalité', async () => {
-      const existing = makeMatchLive({ etat: MatchLiveEtat.EN_PAUSE, score1Cache: 1, score2Cache: 2 });
-      const { useCase, streamService } = makeUseCase(
-        { findByNumMatch: jest.fn().mockResolvedValue(existing) },
-        { create: jest.fn().mockResolvedValue(makeMatchPenalite()) },
-      );
-
-      await useCase.execute(1, DTO);
-
-      expect(streamService.emit).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'match-live',
-          numMatch: 1,
-          score1: 1,
-          score2: 2,
-        }),
-      );
-    });
-
-    it('lève NotFoundException si aucun MatchLive n\'existe', async () => {
-      const { useCase } = makeUseCase({
-        findByNumMatch: jest.fn().mockResolvedValue(null),
-      });
-
-      await expect(useCase.execute(99, DTO)).rejects.toThrow(NotFoundException);
-    });
-
-    it('lève BadRequestException si le MatchLive est EN_COURS (pénalité uniquement en pause)', async () => {
-      const existing = makeMatchLive({ etat: MatchLiveEtat.EN_COURS });
-      const { useCase } = makeUseCase({
-        findByNumMatch: jest.fn().mockResolvedValue(existing),
-      });
-
-      await expect(useCase.execute(1, DTO)).rejects.toThrow(BadRequestException);
-    });
-
-    it('lève BadRequestException si le MatchLive est TERMINE (D4)', async () => {
-      const existing = makeMatchLive({ etat: MatchLiveEtat.TERMINE });
-      const { useCase } = makeUseCase({
-        findByNumMatch: jest.fn().mockResolvedValue(existing),
-      });
-
-      await expect(useCase.execute(1, DTO)).rejects.toThrow(BadRequestException);
-    });
+    const { useCase, matchPenaliteRepo, streamService } = makeUseCase(MatchLiveEtat.EN_PAUSE, controle);
+    await expect(useCase.execute(1, { ...DTO, dureeSecondes: 45 })).rejects.toThrow(UnprocessableEntityException);
+    expect(matchPenaliteRepo.create).not.toHaveBeenCalled();
+    expect(streamService.emit).not.toHaveBeenCalled();
   });
 });

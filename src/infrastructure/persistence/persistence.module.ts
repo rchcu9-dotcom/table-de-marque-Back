@@ -327,6 +327,9 @@ const challengeJ1MomentumPersistenceProvider = {
     PRESENTATION_REPOSITORY,
     PRESENTATION_ARTICLE_REPOSITORY,
     MatchStreamService,
+    // Agenda de la glace (table de marque) : même enrichissement jour/poule/phase
+    // que MySqlMatchRepository, lu sans le cache de MATCH_REPOSITORY.
+    MatchEnrichmentService,
   ],
 })
 export class PersistenceModule {}

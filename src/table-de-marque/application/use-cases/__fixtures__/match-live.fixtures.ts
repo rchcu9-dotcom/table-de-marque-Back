@@ -59,7 +59,7 @@ export function makeMatchPenalite(
     equipeId: number;
     joueurId: number;
     typePenaliteCode: string;
-    dureeMinutes: number;
+    dureeSecondes: number;
     tempsJeuDebut: number;
   }> = {},
 ): MatchPenalite {
@@ -69,7 +69,7 @@ export function makeMatchPenalite(
     overrides.equipeId ?? 10,
     overrides.joueurId ?? 100,
     overrides.typePenaliteCode ?? 'MIN2',
-    overrides.dureeMinutes ?? 2,
+    overrides.dureeSecondes ?? 120,
     overrides.tempsJeuDebut ?? 60,
     NOW,
   );
@@ -78,6 +78,7 @@ export function makeMatchPenalite(
 export function makeMatchLiveRepo(
   overrides: Partial<{
     findByNumMatch: jest.Mock;
+    findAll: jest.Mock;
     upsert: jest.Mock;
     recomputeScore: jest.Mock;
   }> = {},
@@ -85,6 +86,7 @@ export function makeMatchLiveRepo(
   return {
     findByNumMatch:
       overrides.findByNumMatch ?? jest.fn().mockResolvedValue(null),
+    findAll: overrides.findAll ?? jest.fn().mockResolvedValue([]),
     upsert:
       overrides.upsert ??
       jest.fn().mockImplementation((ml: MatchLive) => Promise.resolve(ml)),
@@ -96,11 +98,15 @@ export function makeMatchLiveRepo(
 export function makeMatchButRepo(
   overrides: Partial<{
     create: jest.Mock;
+    update: jest.Mock;
     delete: jest.Mock;
+    findById: jest.Mock;
     findByNumMatch: jest.Mock;
   }> = {},
 ) {
   return {
+    update: overrides.update ?? jest.fn().mockResolvedValue(makeMatchBut()),
+    findById: overrides.findById ?? jest.fn().mockResolvedValue(makeMatchBut()),
     create: overrides.create ?? jest.fn().mockResolvedValue(makeMatchBut()),
     delete: overrides.delete ?? jest.fn().mockResolvedValue(undefined),
     findByNumMatch: overrides.findByNumMatch ?? jest.fn().mockResolvedValue([]),
@@ -110,11 +116,17 @@ export function makeMatchButRepo(
 export function makeMatchPenaliteRepo(
   overrides: Partial<{
     create: jest.Mock;
+    update: jest.Mock;
     delete: jest.Mock;
+    findById: jest.Mock;
     findByNumMatch: jest.Mock;
   }> = {},
 ) {
   return {
+    update:
+      overrides.update ?? jest.fn().mockResolvedValue(makeMatchPenalite()),
+    findById:
+      overrides.findById ?? jest.fn().mockResolvedValue(makeMatchPenalite()),
     create:
       overrides.create ?? jest.fn().mockResolvedValue(makeMatchPenalite()),
     delete: overrides.delete ?? jest.fn().mockResolvedValue(undefined),
@@ -125,5 +137,41 @@ export function makeMatchPenaliteRepo(
 export function makeStreamService() {
   return {
     emit: jest.fn(),
+  };
+}
+
+/** Règles d'un match (feature 3) : 27 min réglementaires, mineure U11 = 60 s. */
+export function makeReglesMatch(
+  overrides: Partial<{
+    numMatch: number;
+    tempsReglementaireSecondes: number;
+    typesPenalite: { code: string; libelle: string; dureeSecondesDefaut: number }[];
+  }> = {},
+) {
+  return {
+    numMatch: overrides.numMatch ?? 1,
+    tempsReglementaireSecondes: overrides.tempsReglementaireSecondes ?? 1620,
+    typesPenalite: overrides.typesPenalite ?? [
+      { code: 'mineure', libelle: 'Mineure', dureeSecondesDefaut: 60 },
+      { code: 'majeure', libelle: 'Majeure', dureeSecondesDefaut: 300 },
+      { code: 'meconduite', libelle: 'Méconduite', dureeSecondesDefaut: 600 },
+    ],
+    dureePenaliteMin: 30,
+    dureePenaliteMax: 1200,
+    dureePenalitePas: 30,
+  };
+}
+
+export function makeReglesService(regles = makeReglesMatch()) {
+  return { getRegles: jest.fn().mockResolvedValue(regles) };
+}
+
+/** ControleSaisieService simulé : n'oppose aucun blocage par défaut. */
+export function makeControleService(
+  overrides: Partial<{ verifierBut: jest.Mock; verifierPenalite: jest.Mock }> = {},
+) {
+  return {
+    verifierBut: overrides.verifierBut ?? jest.fn().mockResolvedValue(undefined),
+    verifierPenalite: overrides.verifierPenalite ?? jest.fn().mockResolvedValue(undefined),
   };
 }

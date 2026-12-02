@@ -1,11 +1,5 @@
-import {
-  BadRequestException,
-  Inject,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { MatchPenalite } from '../../domain/entities/match-penalite.entity';
-import { MatchLiveEtat } from '../../domain/enums/match-live-etat.enum';
 import {
   MATCH_LIVE_REPOSITORY,
   MatchLiveRepository,
@@ -16,6 +10,36 @@ import {
 } from '../../domain/repositories/match-penalite.repository';
 import { MatchStreamService } from '@/hooks/match-stream.service';
 import { AjouterPenaliteDto } from '../dto/ajouter-penalite.dto';
+import { chargerMatchSaisissable } from '../services/match-saisissable';
+import {
+  ReglesMatch,
+  ReglesMatchService,
+} from '../services/regles-match.service';
+import {
+  ControleSaisieService,
+  SaisiePenalite,
+} from '../services/controle-saisie.service';
+import { emettreMatchLive } from '../services/emettre-match-live';
+
+/**
+ * Durée effective : celle saisie, sinon la durée par défaut du type pour l'édition
+ * (critère 2 : mineure U11 = 60 s). Type inconnu : 0, refusé ensuite par le contrôle.
+ */
+export function saisiePenaliteAvecDuree(
+  dto: AjouterPenaliteDto,
+  regles: ReglesMatch,
+): SaisiePenalite {
+  const defaut = regles.typesPenalite.find(
+    (t) => t.code === dto.typePenaliteCode,
+  )?.dureeSecondesDefaut;
+  return {
+    equipeId: dto.equipeId,
+    joueurId: dto.joueurId,
+    typePenaliteCode: dto.typePenaliteCode,
+    dureeSecondes: dto.dureeSecondes ?? defaut ?? 0,
+    tempsJeuDebut: dto.tempsJeuDebut,
+  };
+}
 
 @Injectable()
 export class AjouterPenaliteUseCase {
@@ -25,46 +49,28 @@ export class AjouterPenaliteUseCase {
     @Inject(MATCH_PENALITE_REPOSITORY)
     private readonly matchPenaliteRepo: MatchPenaliteRepository,
     private readonly streamService: MatchStreamService,
+    private readonly reglesService: ReglesMatchService,
+    private readonly controle: ControleSaisieService,
   ) {}
 
   async execute(
     numMatch: number,
     dto: AjouterPenaliteDto,
   ): Promise<MatchPenalite> {
-    const existing = await this.matchLiveRepo.findByNumMatch(numMatch);
-    if (!existing) {
-      throw new NotFoundException(
-        `MatchLive introuvable pour le match ${numMatch}`,
-      );
-    }
-
-    if (existing.etat !== MatchLiveEtat.EN_PAUSE) {
-      throw new BadRequestException(
-        'Une pénalité ne peut être saisie que lorsque le match est en pause',
-      );
-    }
+    const existing = await chargerMatchSaisissable(
+      this.matchLiveRepo,
+      numMatch,
+    );
+    const regles = await this.reglesService.getRegles(numMatch);
+    const saisie = saisiePenaliteAvecDuree(dto, regles);
+    await this.controle.verifierPenalite(numMatch, saisie, regles);
 
     const penalite = await this.matchPenaliteRepo.create({
       numMatch,
-      equipeId: dto.equipeId,
-      joueurId: dto.joueurId,
-      typePenaliteCode: dto.typePenaliteCode,
-      dureeMinutes: dto.dureeMinutes,
-      tempsJeuDebut: dto.tempsJeuDebut,
+      ...saisie,
     });
 
-    this.streamService.emit({
-      type: 'match-live',
-      numMatch,
-      etat: existing.etat,
-      tempsEcouleSecondes: existing.tempsEcouleSecondes,
-      chronoEnCours: existing.chronoEnCours,
-      chronoDerniereMajAt: existing.chronoDerniereMajAt?.toISOString() ?? null,
-      score1: existing.score1Cache,
-      score2: existing.score2Cache,
-      timestamp: Date.now(),
-    });
-
+    emettreMatchLive(this.streamService, existing);
     return penalite;
   }
 }

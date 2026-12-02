@@ -25,10 +25,29 @@ import { AjouterPenaliteUseCase } from '../../application/use-cases/ajouter-pena
 import { SupprimerPenaliteUseCase } from '../../application/use-cases/supprimer-penalite.usecase';
 import { GetEffectifsMatchUseCase } from '../../application/use-cases/get-effectifs-match.usecase';
 import { GetMatchLiveUseCase } from '../../application/use-cases/get-match-live.usecase';
+import { TableDeMarquePreparationController } from './table-de-marque-preparation.controller';
+import { PrismaMatchPreparationRepository } from '../persistence/prisma-match-preparation.repository';
+import { MATCH_PREPARATION_REPOSITORY } from '../../domain/repositories/match-preparation.repository';
+import { GetMatchPreparationUseCase } from '../../application/use-cases/get-match-preparation.usecase';
+import { MettreAJourPreparationUseCase } from '../../application/use-cases/mettre-a-jour-preparation.usecase';
+import { TableDeMarqueAgendaController } from './table-de-marque-agenda.controller';
+import { PrismaAgendaGlaceRepository } from '../persistence/prisma-agenda-glace.repository';
+import { AGENDA_GLACE_REPOSITORY } from '../../domain/repositories/agenda-glace.repository';
+import { GetAgendaGlaceUseCase } from '../../application/use-cases/get-agenda-glace.usecase';
+import { ModifierButUseCase } from '../../application/use-cases/modifier-but.usecase';
+import { ModifierPenaliteUseCase } from '../../application/use-cases/modifier-penalite.usecase';
+import { GetReglesMatchUseCase } from '../../application/use-cases/get-regles-match.usecase';
+import { ReglesMatchService } from '../../application/services/regles-match.service';
+import { ControleSaisieService } from '../../application/services/controle-saisie.service';
+import { ControleJournalService } from '../../application/services/controle-journal.service';
 
 @Module({
   imports: [PrismaModule, InscriptionModule, PersistenceModule],
-  controllers: [TableDeMarqueController],
+  controllers: [
+    TableDeMarqueController,
+    TableDeMarquePreparationController,
+    TableDeMarqueAgendaController,
+  ],
   providers: [
     { provide: TableDeMarquePrismaService, useExisting: PrismaService },
     { provide: MATCH_LIVE_REPOSITORY, useClass: PrismaMatchLiveRepository },
@@ -41,6 +60,11 @@ import { GetMatchLiveUseCase } from '../../application/use-cases/get-match-live.
       provide: MATCH_TYPE_PENALITE_REPOSITORY,
       useClass: PrismaMatchTypePenaliteRepository,
     },
+    {
+      provide: MATCH_PREPARATION_REPOSITORY,
+      useClass: PrismaMatchPreparationRepository,
+    },
+    { provide: AGENDA_GLACE_REPOSITORY, useClass: PrismaAgendaGlaceRepository },
     MatchLiveEtatService,
     AnnoncerMatchUseCase,
     DemarrerMatchUseCase,
@@ -53,10 +77,25 @@ import { GetMatchLiveUseCase } from '../../application/use-cases/get-match-live.
     SupprimerPenaliteUseCase,
     GetEffectifsMatchUseCase,
     GetMatchLiveUseCase,
+    GetMatchPreparationUseCase,
+    MettreAJourPreparationUseCase,
+    GetAgendaGlaceUseCase,
+    ReglesMatchService,
+    ControleSaisieService,
+    ModifierButUseCase,
+    ModifierPenaliteUseCase,
+    GetReglesMatchUseCase,
+    ControleJournalService,
   ],
   // MATCH_LIVE_REPOSITORY exporté pour le module planning (résolution
   // automatique des placeholders de bracket à partir des résultats live —
-  // spec "lors-du-déroulement-live...").
-  exports: [MATCH_LIVE_REPOSITORY],
+  // spec "lors-du-déroulement-live..."). Le reste sert au module de validation
+  // du résultat (tdm-validation-resultat-et-impact, ADR-007).
+  exports: [
+    MATCH_LIVE_REPOSITORY,
+    AGENDA_GLACE_REPOSITORY,
+    ReglesMatchService,
+    ControleJournalService,
+  ],
 })
 export class TableDeMarqueModule {}

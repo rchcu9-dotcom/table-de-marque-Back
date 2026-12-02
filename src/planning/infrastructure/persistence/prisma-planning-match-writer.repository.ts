@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { normalizeKey } from '@/infrastructure/persistence/mysql/mysql-utils';
+import { formatParisSqlDateTime } from '@/infrastructure/persistence/mysql/date-paris.utils';
 import { MatchGenere } from '../../domain/entities/match-genere.entity';
+import { SurfacageGenere } from '../../domain/entities/surfacage-genere.entity';
 import { PlacementCote } from '../../domain/entities/planning-match-slot.entity';
 import {
   EquipesMatch,
@@ -17,8 +20,10 @@ type SourceMatch = { numMatch: number; role: PlanningSlotRole };
  * journalisée dans decisions.json). Raw SQL volontaire : le modèle Prisma
  * TaMatch et son repository (MySqlMatchRepository) restent strictement
  * lecture seule pour tous les autres usages de l'application — cette classe
- * n'est appelée que par ConfirmerPlanningUseCase (création) et par
- * PlanningPlaceholderResolverService (résolution ultérieure).
+ * n'est appelée que par ConfirmerPlanningUseCase (création), par
+ * PlanningPlaceholderResolverService (résolution ultérieure) et par la
+ * transaction de validation / réouverture d'un résultat (ADR-007 : score,
+ * ETAT, dé-résolution d'un côté).
  */
 @Injectable()
 export class PrismaPlanningMatchWriter implements PlanningMatchWriter {
@@ -28,6 +33,7 @@ export class PrismaPlanningMatchWriter implements PlanningMatchWriter {
     matches: MatchGenere[],
     equipeIdByRef: Map<string, number>,
     editionId: number,
+    surfacages: SurfacageGenere[] = [],
   ): Promise<number> {
     let count = 0;
     // Ref -> match source + rôle (VAINQUEUR/PERDANT) — seul moyen de relier
@@ -59,6 +65,8 @@ export class PrismaPlanningMatchWriter implements PlanningMatchWriter {
         // supporté par MySqlMatchRepository côté lecture (buildTeamLogoUrl retombe sur le nom).
         const equipeId1 = equipeIdByRef.get(match.equipe1Ref) ?? null;
         const equipeId2 = equipeIdByRef.get(match.equipe2Ref) ?? null;
+        // DATEHEURE est naïf, en heure de Paris (convention de tous les lecteurs,
+        // cf. parseParisSqlDateTime) : un Date brut serait sérialisé en UTC (-2h l'été).
 
         await tx.$executeRaw`
           INSERT INTO TA_MATCHS
@@ -66,15 +74,18 @@ export class PrismaPlanningMatchWriter implements PlanningMatchWriter {
              SCORE1, SCORE2, ETAT, DATEHEURE, SURFACAGE, ECART, NB_PHOTOS)
           VALUES
             (${match.numMatch}, ${match.matchCase}, ${match.equipe1Nom}, ${match.equipe2Nom},
-             ${equipeId1}, ${equipeId2}, NULL, NULL, '', ${match.dateHeure}, 0, '', 0)
+             ${equipeId1}, ${equipeId2}, NULL, NULL, '', ${formatParisSqlDateTime(match.dateHeure)}, 0, '', 0)
           ON DUPLICATE KEY UPDATE
             MATCH_CASE = VALUES(MATCH_CASE),
             EQUIPE1 = VALUES(EQUIPE1),
             EQUIPE2 = VALUES(EQUIPE2),
             EQUIPE_ID1 = VALUES(EQUIPE_ID1),
             EQUIPE_ID2 = VALUES(EQUIPE_ID2),
-            DATEHEURE = VALUES(DATEHEURE)
+            DATEHEURE = VALUES(DATEHEURE),
+            SURFACAGE = VALUES(SURFACAGE)
         `;
+        // SURFACAGE remis à 0 à la reconfirmation : un numéro qui portait un
+        // surfaçage et devient un match ne doit pas rester masqué du site.
         count += 1;
 
         // Slots de placeholder (spec "lors-du-déroulement-live..." §2) : un
@@ -100,6 +111,34 @@ export class PrismaPlanningMatchWriter implements PlanningMatchWriter {
           equipeId2,
           sourceByRef,
         );
+      }
+
+      // Surfaçages (O11), convention 2026 : numéro pris dans la séquence 5v5,
+      // MATCH_CASE -1, EQUIPE1 'SURFACAGE', aucune équipe, SURFACAGE = 1. Les
+      // lecteurs (site public, classement, vérification) filtrent déjà ces
+      // lignes ; l'agenda de la table de marque les affiche. Aucun slot.
+      for (const surfacage of surfacages) {
+        await tx.$executeRaw`
+          INSERT INTO TA_MATCHS
+            (NUM_MATCH, MATCH_CASE, EQUIPE1, EQUIPE2, EQUIPE_ID1, EQUIPE_ID2,
+             SCORE1, SCORE2, ETAT, DATEHEURE, SURFACAGE, ECART, NB_PHOTOS)
+          VALUES
+            (${surfacage.numMatch}, -1, 'SURFACAGE', '', NULL, NULL,
+             NULL, NULL, '', ${formatParisSqlDateTime(surfacage.debut)}, 1, '', 0)
+          ON DUPLICATE KEY UPDATE
+            MATCH_CASE = VALUES(MATCH_CASE),
+            EQUIPE1 = VALUES(EQUIPE1),
+            EQUIPE2 = VALUES(EQUIPE2),
+            EQUIPE_ID1 = VALUES(EQUIPE_ID1),
+            EQUIPE_ID2 = VALUES(EQUIPE_ID2),
+            DATEHEURE = VALUES(DATEHEURE),
+            SURFACAGE = VALUES(SURFACAGE)
+        `;
+        // Reconfirmation : si ce numéro portait un match, ses slots de
+        // placeholder n'ont plus d'objet.
+        await tx.planningMatchSlot.deleteMany({
+          where: { numMatch: surfacage.numMatch },
+        });
       }
     });
     return count;
@@ -151,6 +190,51 @@ export class PrismaPlanningMatchWriter implements PlanningMatchWriter {
     } else {
       await this.prisma.$executeRaw`
         UPDATE TA_MATCHS SET EQUIPE_ID2 = ${equipeId}, EQUIPE2 = ${equipeNom}
+        WHERE NUM_MATCH = ${numMatch}
+      `;
+    }
+  }
+
+  async ecrireResultat(
+    numMatch: number,
+    score1: number,
+    score2: number,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void> {
+    // ETAT 'x' = terminé (MatchEnrichmentService.mapStatus) ; ECART est une chaîne NOT NULL.
+    const ecart = String(Math.abs(score1 - score2));
+    await (tx ?? this.prisma).$executeRaw`
+      UPDATE TA_MATCHS SET SCORE1 = ${score1}, SCORE2 = ${score2}, ECART = ${ecart}, ETAT = 'x'
+      WHERE NUM_MATCH = ${numMatch}
+    `;
+  }
+
+  async effacerResultat(
+    numMatch: number,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void> {
+    // Mêmes valeurs qu'un match planifié écrit par ecrireMatchs.
+    await (tx ?? this.prisma).$executeRaw`
+      UPDATE TA_MATCHS SET SCORE1 = NULL, SCORE2 = NULL, ECART = '', ETAT = ''
+      WHERE NUM_MATCH = ${numMatch}
+    `;
+  }
+
+  async annulerSlot(
+    numMatch: number,
+    cote: PlacementCote,
+    libellePlaceholder: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void> {
+    const client = tx ?? this.prisma;
+    if (cote === 1) {
+      await client.$executeRaw`
+        UPDATE TA_MATCHS SET EQUIPE_ID1 = NULL, EQUIPE1 = ${libellePlaceholder}
+        WHERE NUM_MATCH = ${numMatch}
+      `;
+    } else {
+      await client.$executeRaw`
+        UPDATE TA_MATCHS SET EQUIPE_ID2 = NULL, EQUIPE2 = ${libellePlaceholder}
         WHERE NUM_MATCH = ${numMatch}
       `;
     }

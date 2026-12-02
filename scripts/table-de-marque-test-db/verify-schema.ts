@@ -11,6 +11,27 @@ import { EXPECTED_SCHEMA, extractIdentifiers } from './lib';
 export const TABLE_DE_MARQUE_MIGRATION = '20260904000001_table_de_marque_match_live';
 export const MIGRATIONS_DIR = path.resolve(__dirname, '../../prisma/migrations');
 
+/**
+ * Colonnes ajoutées à une table du 04/09 par une migration versionnée POSTÉRIEURE
+ * (ex. match_penalites.duree_secondes, 20261122000000) : attendues, donc pas « inattendues ».
+ * EXPECTED_SCHEMA reste le miroir exact de la migration du 04/09.
+ */
+export function colonnesAjouteesParMigrationsUlterieures(table: string): Set<string> {
+  const colonnes = new Set<string>();
+  const dirs = fs
+    .readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && d.name > TABLE_DE_MARQUE_MIGRATION)
+    .map((d) => d.name);
+  for (const dir of dirs) {
+    const file = path.join(MIGRATIONS_DIR, dir, 'migration.sql');
+    if (!fs.existsSync(file)) continue;
+    const ids = extractIdentifiers(fs.readFileSync(file, 'utf8'));
+    if (ids.tables.includes(table)) continue; // table recréée : hors du cas « ajout de colonne »
+    for (const c of ids.columns[table] ?? []) colonnes.add(c);
+  }
+  return colonnes;
+}
+
 export interface Check {
   label: string;
   ok: boolean;
@@ -109,7 +130,10 @@ export async function verifySchema(prisma: PrismaClient): Promise<{ ok: boolean;
         ok ? undefined : found ? `constaté ${found.data_type} / nullable=${found.is_nullable}` : 'colonne absente',
       );
     }
-    const extra = actual.filter((c) => !expected.columns.some((e) => e.name === c.column_name));
+    const ajoutees = colonnesAjouteesParMigrationsUlterieures(table);
+    const extra = actual.filter(
+      (c) => !expected.columns.some((e) => e.name === c.column_name) && !ajoutees.has(c.column_name),
+    );
     if (extra.length > 0) {
       push(`${table} : aucune colonne inattendue`, false, extra.map((c) => c.column_name).join(', '));
     }

@@ -6,6 +6,7 @@ import {
 import { FormatGraphe } from '../../../domain/entities/format/format-graphe.entity';
 import { FormatPresetGeneratorService } from '../../services/format-preset-generator.service';
 import { GenererPresetDto } from '../../dto/format-graphe/generer-preset.dto';
+import { PlanningSimulationCacheService } from '../../services/planning-simulation-cache.service';
 import { EditionVerrouService } from '@/inscription/application/shared/edition-verrou.service';
 
 @Injectable()
@@ -15,6 +16,7 @@ export class GenererPresetUseCase {
     private readonly repo: FormatGrapheRepository,
     private readonly presetGenerator: FormatPresetGeneratorService,
     private readonly editionVerrou: EditionVerrouService,
+    private readonly cache?: PlanningSimulationCacheService,
   ) {}
 
   async execute(
@@ -38,7 +40,10 @@ export class GenererPresetUseCase {
       nbEquipesQualifieesParPoule: dto.nbEquipesQualifieesParPoule,
     });
 
+    // A4 : les affectations de la Phase 1 sont reportées par (ordre du groupe,
+    // position) ; celles sans place cible sont libérées.
     const graphe = await this.repo.remplacerGrapheComplet(editionId, propose);
+    this.cache?.clear(editionId);
     // genererDepuisPreset = preset choisi, modifieManuellement = false
     // (remplacerGrapheComplet le remet à false via FormatMeta)
     return graphe;

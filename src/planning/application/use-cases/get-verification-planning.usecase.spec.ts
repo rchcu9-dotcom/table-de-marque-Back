@@ -111,7 +111,14 @@ describe('GetVerificationPlanningUseCase', () => {
       ],
     });
     const violations = await useCase.execute(1);
-    expect(violations.some((v) => v.includes('chevauchement'))).toBe(true);
+    // Sans référentiel, les équipes confirmées s'appellent « #<id> » (spec
+    // planning-violations-2, M8) : message lisible, sans ref technique.
+    expect(
+      violations.some((v) =>
+        /^#1 — J\d : match n°1 contre #2 \(\d\d:\d\d–\d\d:\d\d\) chevauche match n°2 contre #3 \(/.test(v),
+      ),
+    ).toBe(true);
+    expect(violations.some((v) => v.includes('real:'))).toBe(false);
   });
 
   it("représente les matchs sans EQUIPE_ID par une référence placeholder basée sur le nom", async () => {
@@ -187,6 +194,7 @@ describe('GetVerificationPlanningUseCase', () => {
 
     const violations = await useCase.execute(1);
 
-    expect(violations.some((v) => v.includes('chevauchement'))).toBe(false);
+    // Marqueur du nouveau format (M6) : « chevauchement » n'apparaît plus.
+    expect(violations.some((v) => v.includes(' chevauche '))).toBe(false);
   });
 });

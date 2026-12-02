@@ -18,8 +18,14 @@ describe('GenererPresetUseCase', () => {
       getMeta: jest.fn().mockResolvedValue({ modifieManuellement: false }),
       remplacerGrapheComplet: jest.fn().mockResolvedValue(grapheResultat),
     };
-    const presetGenerator = { genererGraphe: jest.fn().mockReturnValue(propose) };
-    const useCase = new GenererPresetUseCase(repo as any, presetGenerator as any, verrouAutorise() as any);
+    const presetGenerator = {
+      genererGraphe: jest.fn().mockReturnValue(propose),
+    };
+    const useCase = new GenererPresetUseCase(
+      repo as any,
+      presetGenerator as any,
+      verrouAutorise() as any,
+    );
 
     const result = await useCase.execute(1, dto);
 
@@ -37,8 +43,14 @@ describe('GenererPresetUseCase', () => {
       getMeta: jest.fn().mockResolvedValue(null),
       remplacerGrapheComplet: jest.fn().mockResolvedValue({}),
     };
-    const presetGenerator = { genererGraphe: jest.fn().mockReturnValue({ phases: [], liens: [] }) };
-    const useCase = new GenererPresetUseCase(repo as any, presetGenerator as any, verrouAutorise() as any);
+    const presetGenerator = {
+      genererGraphe: jest.fn().mockReturnValue({ phases: [], liens: [] }),
+    };
+    const useCase = new GenererPresetUseCase(
+      repo as any,
+      presetGenerator as any,
+      verrouAutorise() as any,
+    );
 
     await expect(useCase.execute(1, dto)).resolves.toBeDefined();
   });
@@ -49,7 +61,11 @@ describe('GenererPresetUseCase', () => {
       remplacerGrapheComplet: jest.fn(),
     };
     const presetGenerator = { genererGraphe: jest.fn() };
-    const useCase = new GenererPresetUseCase(repo as any, presetGenerator as any, verrouAutorise() as any);
+    const useCase = new GenererPresetUseCase(
+      repo as any,
+      presetGenerator as any,
+      verrouAutorise() as any,
+    );
 
     await expect(useCase.execute(1, dto)).rejects.toThrow(ConflictException);
     expect(repo.remplacerGrapheComplet).not.toHaveBeenCalled();
@@ -62,12 +78,39 @@ describe('GenererPresetUseCase', () => {
       getMeta: jest.fn().mockResolvedValue({ modifieManuellement: true }),
       remplacerGrapheComplet: jest.fn().mockResolvedValue(grapheResultat),
     };
-    const presetGenerator = { genererGraphe: jest.fn().mockReturnValue({ phases: [], liens: [] }) };
-    const useCase = new GenererPresetUseCase(repo as any, presetGenerator as any, verrouAutorise() as any);
+    const presetGenerator = {
+      genererGraphe: jest.fn().mockReturnValue({ phases: [], liens: [] }),
+    };
+    const useCase = new GenererPresetUseCase(
+      repo as any,
+      presetGenerator as any,
+      verrouAutorise() as any,
+    );
 
     const result = await useCase.execute(1, { ...dto, forcer: true });
 
     expect(repo.remplacerGrapheComplet).toHaveBeenCalled();
     expect(result).toBe(grapheResultat);
+  });
+
+  it('vide le cache de simulation après regénération (affectations reportées ou libérées)', async () => {
+    const repo = {
+      getMeta: jest.fn().mockResolvedValue(null),
+      remplacerGrapheComplet: jest.fn().mockResolvedValue({ editionId: 3 }),
+    };
+    const presetGenerator = {
+      genererGraphe: jest.fn().mockReturnValue({ phases: [], liens: [] }),
+    };
+    const cache = { clear: jest.fn() };
+    const useCase = new GenererPresetUseCase(
+      repo as any,
+      presetGenerator as any,
+      verrouAutorise() as any,
+      cache as any,
+    );
+
+    await useCase.execute(3, dto);
+
+    expect(cache.clear).toHaveBeenCalledWith(3);
   });
 });

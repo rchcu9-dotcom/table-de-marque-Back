@@ -1,6 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PlanningSimulationCacheService } from '../services/planning-simulation-cache.service';
 import { SimulationResult } from '../../domain/entities/simulation-result.entity';
+import {
+  FichierSimulation,
+  versFichierSimulation,
+} from '../services/simulation-fichier';
 
 // Catalogue ouvert (plus d'enum REPAS/CHALLENGE figé) : palette cyclique par
 // activiteId plutôt que deux couleurs fixes, pour rester générique quelle
@@ -24,6 +28,8 @@ type LigneGantt = {
     activiteId: number;
     label: string;
   }[];
+  /** Surfaçages : uniquement sur les lignes « Glace » (spec planning-ordonnancement-patinoire-et-surfacage). */
+  surfacages: { debut: string; fin: string }[];
 };
 
 @Injectable()
@@ -31,13 +37,25 @@ export class ExporterSimulationUseCase {
   constructor(private readonly cache: PlanningSimulationCacheService) {}
 
   execute(editionId: number, simulationId: string): string {
+    return this.renderHtml(this.simulation(editionId, simulationId));
+  }
+
+  /** Fichier JSON réimportable (spec planning-import-export-simulation-json, §3). */
+  executeJson(editionId: number, simulationId: string): FichierSimulation {
+    return versFichierSimulation(this.simulation(editionId, simulationId));
+  }
+
+  private simulation(
+    editionId: number,
+    simulationId: string,
+  ): SimulationResult {
     const simulation = this.cache.getById(editionId, simulationId);
     if (!simulation) {
       throw new NotFoundException(
         `Simulation ${simulationId} introuvable ou remplacée par une simulation plus récente`,
       );
     }
-    return this.renderHtml(simulation);
+    return simulation;
   }
 
   private renderHtml(simulation: SimulationResult): string {
@@ -58,10 +76,39 @@ export class ExporterSimulationUseCase {
           fictive: info?.fictive ?? false,
           matchs: [],
           activites: [],
+          surfacages: [],
         });
       }
       return lignesParRef.get(ref)!;
     };
+
+    // Lignes « Glace » en tête : occupation de chaque patinoire (matchs et
+    // surfaçages), quand l'ordonnanceur l'a renseignée.
+    const surfacages = simulation.surfacages ?? [];
+    const patinoires = [
+      ...new Set([
+        ...simulation.matches
+          .map((m) => m.patinoire)
+          .filter((p): p is number => p != null),
+        ...surfacages.map((s) => s.patinoire),
+      ]),
+    ].sort((a, b) => a - b);
+    for (const p of patinoires) {
+      const glace = ligne(`glace:${p}`, `Glace — patinoire ${p}`);
+      for (const m of simulation.matches.filter((x) => x.patinoire === p)) {
+        glace.matchs.push({
+          debut: this.hhmm(m.dateHeure),
+          fin: this.hhmm(new Date(m.dateHeure.getTime() + m.dureeMin * 60_000)),
+          adversaire: `${m.equipe1Nom} – ${m.equipe2Nom}`,
+        });
+      }
+      for (const s of surfacages.filter((x) => x.patinoire === p)) {
+        glace.surfacages.push({
+          debut: this.hhmm(s.debut),
+          fin: this.hhmm(new Date(s.debut.getTime() + s.dureeMin * 60_000)),
+        });
+      }
+    }
 
     for (const m of simulation.matches) {
       const fin = new Date(m.dateHeure.getTime() + m.dureeMin * 60_000);
@@ -95,7 +142,10 @@ export class ExporterSimulationUseCase {
       mode: simulation.mode,
       planning: lignes,
     };
-    const jsonData = JSON.stringify(data);
+    // Échappé pour un <script> (spec planning-violations-2, M9) : les
+    // violations contiennent des noms d'équipe ; « </script> » ou « <!-- »
+    // dans un nom ne doivent pas fermer le script. JSON équivalent une fois relu.
+    const jsonData = JSON.stringify(data).replace(/</g, '\\u003c');
 
     return `<!DOCTYPE html>
 <html lang="fr">
@@ -123,6 +173,7 @@ export class ExporterSimulationUseCase {
 <p class="subtitle" id="subtitle"></p>
 <div class="legend" id="legend">
   <div class="legend-item"><div class="legend-box lb-match"></div> Match</div>
+  <div class="legend-item"><div class="legend-box" style="background:#64748b"></div> Surfaçage</div>
 </div>
 <div class="chart-wrap"><svg id="gantt" xmlns="http://www.w3.org/2000/svg"></svg></div>
 <div class="violations" id="violations"></div>
@@ -131,13 +182,22 @@ export class ExporterSimulationUseCase {
 const DATA = ${jsonData};
 const PALETTE_ACTIVITES = ${JSON.stringify(PALETTE_ACTIVITES)};
 function couleurActivite(activiteId) { return PALETTE_ACTIVITES[activiteId % PALETTE_ACTIVITES.length]; }
+// Les noms (équipes, activités) sont saisis par des humains : jamais insérés
+// tels quels en HTML (spec planning-violations-2, M9).
+function esc(texte) {
+  return String(texte).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
 const activitesVues = new Map();
 DATA.planning.forEach(row => row.activites.forEach(a => activitesVues.set(a.activiteId, a.label)));
 const legend = document.getElementById('legend');
 [...activitesVues.entries()].forEach(([activiteId, label]) => {
   const item = document.createElement('div');
   item.className = 'legend-item';
-  item.innerHTML = \`<div class="legend-box" style="background:\${couleurActivite(activiteId)}"></div> \${label}\`;
+  const box = document.createElement('div');
+  box.className = 'legend-box';
+  box.style.background = couleurActivite(activiteId);
+  item.appendChild(box);
+  item.appendChild(document.createTextNode(' ' + label));
   legend.appendChild(item);
 });
 const T_START = 8*60, T_END = 22*60, T_RANGE = T_END - T_START;
@@ -152,7 +212,14 @@ document.getElementById('subtitle').textContent =
   \`penalty=\${DATA.score.penalty} · slack=\${DATA.score.slack} · généré le \${new Date(DATA.generatedAt).toLocaleString('fr-FR')}\${DATA.mode.effectifComplete ? ' · équipes fictives présentes' : ''}\`;
 if (DATA.violations && DATA.violations.length) {
   const v = document.getElementById('violations');
-  v.innerHTML = \`⚠️ \${DATA.violations.length} violation(s) :<br>\` + DATA.violations.map(x => \`&nbsp;&nbsp;• \${x}\`).join('<br>');
+  const titre = document.createElement('div');
+  titre.textContent = \`⚠️ \${DATA.violations.length} violation(s) :\`;
+  v.appendChild(titre);
+  DATA.violations.forEach(x => {
+    const ligne = document.createElement('div');
+    ligne.textContent = '\\u00a0\\u00a0• ' + x;
+    v.appendChild(ligne);
+  });
 }
 function toMin(hhmm) { const [h,m] = hhmm.split(':').map(Number); return h*60+m; }
 function xOf(min) { return LEFT + ((min-T_START)/T_RANGE)*CHART_W; }
@@ -185,8 +252,9 @@ DATA.planning.forEach((row, i) => {
     g.addEventListener('mouseleave', () => { tooltip.style.display='none'; });
     svg.appendChild(g);
   }
-  row.matchs.forEach(m => bar(m.debut,m.fin,'#3b82f6','M',\`<strong>Match</strong><br>\${m.debut} – \${m.fin}<br>vs \${m.adversaire}\`));
-  row.activites.forEach(a => bar(a.debut,a.fin,couleurActivite(a.activiteId),a.label.slice(0,1).toUpperCase(),\`<strong>\${a.label}</strong><br>\${a.debut} – \${a.fin}\`));
+  row.matchs.forEach(m => bar(m.debut,m.fin,'#3b82f6','M',\`<strong>Match</strong><br>\${m.debut} – \${m.fin}<br>vs \${esc(m.adversaire)}\`));
+  (row.surfacages || []).forEach(s => bar(s.debut,s.fin,'#64748b','S',\`<strong>Surfaçage</strong><br>\${s.debut} – \${s.fin}\`));
+  row.activites.forEach(a => bar(a.debut,a.fin,couleurActivite(a.activiteId),a.label.slice(0,1).toUpperCase(),\`<strong>\${esc(a.label)}</strong><br>\${a.debut} – \${a.fin}\`));
 });
 svg.appendChild(el('line', {x1:LEFT,y1:HEADER_H,x2:LEFT,y2:SVG_H-10,stroke:'#334155','stroke-width':1}));
 </script>
