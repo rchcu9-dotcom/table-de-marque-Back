@@ -15,10 +15,20 @@ export type EquipeAPlacer = {
   nom: string;
 };
 
-export type LigneTaEquipe = { id: number; equipe: string; equipeRefId: number | null };
+export type LigneTaEquipe = {
+  id: number;
+  equipe: string;
+  equipeRefId: number | null;
+};
 
 export type PlanSynchro = {
-  creer: { id: number; equipe: string; image: string; equipeRefId: number | null; cle: string }[];
+  creer: {
+    id: number;
+    equipe: string;
+    image: string;
+    equipeRefId: number | null;
+    cle: string;
+  }[];
   mettreAJour: {
     id: number;
     equipe: string;
@@ -50,14 +60,20 @@ export function planifierSynchro(
   idsReferencesParTaMatchs: Set<number>,
   slugifier: (nom: string) => string,
 ): PlanSynchro {
-  const plan: PlanSynchro = { creer: [], mettreAJour: [], supprimer: [], taIdParCle: new Map() };
+  const plan: PlanSynchro = {
+    creer: [],
+    mettreAJour: [],
+    supprimer: [],
+    taIdParCle: new Map(),
+  };
   const utilisees = new Set<number>();
   let prochainId = existantes.reduce((max, l) => Math.max(max, l.id), 0) + 1;
 
   const parRef = new Map<number, LigneTaEquipe>();
   for (const l of [...existantes].sort((a, b) => b.id - a.id)) {
     // Doublon de liaison : la ligne la plus récente gagne (même règle que la simulation).
-    if (l.equipeRefId != null && !parRef.has(l.equipeRefId)) parRef.set(l.equipeRefId, l);
+    if (l.equipeRefId != null && !parRef.has(l.equipeRefId))
+      parRef.set(l.equipeRefId, l);
   }
   const libreParNom = (nom: string, refOuNull: number | null) =>
     existantes.find(
@@ -86,18 +102,26 @@ export function planifierSynchro(
         equipe: nom,
         equipeRefId: e.equipeRefId ?? ligne.equipeRefId,
         cle: e.cle,
-        lieeParNom: lieeParNom && e.equipeRefId != null && ligne.equipeRefId == null,
+        lieeParNom:
+          lieeParNom && e.equipeRefId != null && ligne.equipeRefId == null,
       });
       plan.taIdParCle.set(e.cle, ligne.id);
     } else {
       const id = prochainId++;
-      plan.creer.push({ id, equipe: nom, image: slugifier(nom), equipeRefId: e.equipeRefId, cle: e.cle });
+      plan.creer.push({
+        id,
+        equipe: nom,
+        image: slugifier(nom),
+        equipeRefId: e.equipeRefId,
+        cle: e.cle,
+      });
       plan.taIdParCle.set(e.cle, id);
     }
   }
 
   for (const l of existantes) {
-    if (!utilisees.has(l.id) && !idsReferencesParTaMatchs.has(l.id)) plan.supprimer.push(l.id);
+    if (!utilisees.has(l.id) && !idsReferencesParTaMatchs.has(l.id))
+      plan.supprimer.push(l.id);
   }
   plan.supprimer.sort((a, b) => a - b);
   return plan;

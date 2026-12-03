@@ -280,7 +280,11 @@ export function trierViolations(
     .sort(
       (a, b) =>
         a.rang - b.rang ||
-        comparerNullsEnDernier(a.violation.jour, b.violation.jour, (x, y) => x - y) ||
+        comparerNullsEnDernier(
+          a.violation.jour,
+          b.violation.jour,
+          (x, y) => x - y,
+        ) ||
         comparerNullsEnDernier(a.debutMs, b.debutMs, (x, y) => x - y) ||
         comparerNullsEnDernier(
           a.violation.equipe?.nom ?? null,

@@ -21,8 +21,12 @@ export class TaCacheInvalidatorAdapter extends TaCacheInvalidator {
 
   async invaliderTout(): Promise<void> {
     await this.snapshots.invalider();
-    void this.warmup.rechauffer().catch((err: unknown) =>
-      this.logger.warn(`Préchauffage après invalidation en échec : ${String(err)}`),
-    );
+    void this.warmup
+      .rechauffer()
+      .catch((err: unknown) =>
+        this.logger.warn(
+          `Préchauffage après invalidation en échec : ${String(err)}`,
+        ),
+      );
   }
 }

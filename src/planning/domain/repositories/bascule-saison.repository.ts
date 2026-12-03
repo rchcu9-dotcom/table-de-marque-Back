@@ -37,9 +37,12 @@ export abstract class BasculeSaisonRepository {
     dump: DumpAStocker,
     auteur: { utilisateurId: number | null; auteurEmail: string | null },
   ): Promise<BasculeSaison>;
-  abstract lireDump(
-    basculeId: number,
-  ): Promise<{ contenu: Buffer; sha256: string; taille: number; nomFichier: string } | null>;
+  abstract lireDump(basculeId: number): Promise<{
+    contenu: Buffer;
+    sha256: string;
+    taille: number;
+    nomFichier: string;
+  } | null>;
   /**
    * Passe la bascule à `vers` si son statut actuel est dans `depuis` (sinon
    * null : changement concurrent). Renseigne la date de l'étape.

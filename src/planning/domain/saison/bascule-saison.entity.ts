@@ -45,7 +45,12 @@ export type VolumesEquipes = {
   liees: number;
   misesAJour: number;
   supprimees: number;
-  equipes: { cle: string; taEquipeId: number; nom: string; action: 'CREEE' | 'LIEE' | 'MISE_A_JOUR' }[];
+  equipes: {
+    cle: string;
+    taEquipeId: number;
+    nom: string;
+    action: 'CREEE' | 'LIEE' | 'MISE_A_JOUR';
+  }[];
   /** Synchronisation des ta_joueurs (spec cloture-1, J9) ; absent des journaux antérieurs. */
   joueurs?: VolumesJoueurs;
 };

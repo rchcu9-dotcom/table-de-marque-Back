@@ -1,4 +1,11 @@
-import { IsInt, IsOptional, IsPositive, Max, Min, ValidateIf } from 'class-validator';
+import {
+  IsInt,
+  IsOptional,
+  IsPositive,
+  Max,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 
 /** Bornes du nombre de tours saisi pour un jour (spec planning-phase-sur-plusieurs-jours, P10). */
 export const NB_TOURS_MAX = 50;

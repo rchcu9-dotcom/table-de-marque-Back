@@ -14,7 +14,9 @@ const JOUR = /^(\d{4})-(\d{2})-(\d{2})$/;
 export function lendemain(jour: string): string {
   const m = JOUR.exec(jour);
   if (!m) throw new Error(`Date de jour invalide : ${jour}`);
-  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1));
+  const d = new Date(
+    Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1),
+  );
   return d.toISOString().slice(0, 10);
 }
 

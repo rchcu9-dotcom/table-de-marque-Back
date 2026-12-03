@@ -20,7 +20,9 @@ export type ViolationGravite = 'bloquante' | 'avertissement';
  * Gravité d'affichage. La confirmation n'en dépend pas : seul le garde-fou
  * des équipes fictives la bloque (decisions.json).
  */
-export const GRAVITE_PAR_TYPE: Readonly<Record<ViolationType, ViolationGravite>> = {
+export const GRAVITE_PAR_TYPE: Readonly<
+  Record<ViolationType, ViolationGravite>
+> = {
   CHEVAUCHEMENT: 'bloquante',
   PATINOIRE: 'bloquante',
   DEPENDANCE: 'bloquante',

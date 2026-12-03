@@ -12,7 +12,11 @@ import {
   VolumesEquipes,
 } from '../../domain/saison/bascule-saison.entity';
 
-const EN_COURS: StatutBascule[] = ['DUMP_OK', 'PURGEE', 'EQUIPES_SYNCHRONISEES'];
+const EN_COURS: StatutBascule[] = [
+  'DUMP_OK',
+  'PURGEE',
+  'EQUIPES_SYNCHRONISEES',
+];
 
 const DATE_ETAPE: Partial<Record<StatutBascule, keyof LigneBascule>> = {
   PURGEE: 'purgeAt',
@@ -50,7 +54,9 @@ function versEntite(l: LigneBascule): BasculeSaison {
   );
 }
 
-function donneesChamps(champs: ChampsBascule = {}): Prisma.PlanningBasculeSaisonUncheckedUpdateInput {
+function donneesChamps(
+  champs: ChampsBascule = {},
+): Prisma.PlanningBasculeSaisonUncheckedUpdateInput {
   const { volumesPurges, ...reste } = champs;
   return {
     ...reste,
@@ -81,7 +87,9 @@ export class PrismaBasculeSaisonRepository extends BasculeSaisonRepository {
   }
 
   async trouver(id: number): Promise<BasculeSaison | null> {
-    const l = await this.prisma.planningBasculeSaison.findUnique({ where: { id } });
+    const l = await this.prisma.planningBasculeSaison.findUnique({
+      where: { id },
+    });
     return l ? versEntite(l) : null;
   }
 
@@ -124,9 +132,16 @@ export class PrismaBasculeSaisonRepository extends BasculeSaisonRepository {
     auteur: { utilisateurId: number | null; auteurEmail: string | null },
   ): Promise<BasculeSaison> {
     const l = await this.prisma.$transaction(async (tx) => {
-      const ancienne = await tx.planningBasculeSaison.findUniqueOrThrow({ where: { id: basculeId } });
+      const ancienne = await tx.planningBasculeSaison.findUniqueOrThrow({
+        where: { id: basculeId },
+      });
       const nouveau = await tx.planningBasculeDump.create({
-        data: { contenu: new Uint8Array(dump.contenu), sha256: dump.sha256, taille: dump.taille, compteurs: dump.compteurs },
+        data: {
+          contenu: new Uint8Array(dump.contenu),
+          sha256: dump.sha256,
+          taille: dump.taille,
+          compteurs: dump.compteurs,
+        },
       });
       const maj = await tx.planningBasculeSaison.update({
         where: { id: basculeId },
@@ -148,9 +163,12 @@ export class PrismaBasculeSaisonRepository extends BasculeSaisonRepository {
     return versEntite(l);
   }
 
-  async lireDump(
-    basculeId: number,
-  ): Promise<{ contenu: Buffer; sha256: string; taille: number; nomFichier: string } | null> {
+  async lireDump(basculeId: number): Promise<{
+    contenu: Buffer;
+    sha256: string;
+    taille: number;
+    nomFichier: string;
+  } | null> {
     const l = await this.prisma.planningBasculeSaison.findUnique({
       where: { id: basculeId },
       include: { dump: true },

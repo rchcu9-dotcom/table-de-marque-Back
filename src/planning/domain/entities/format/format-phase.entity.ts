@@ -17,9 +17,11 @@ export class FormatPhase {
     /** Ids des InscEditionJour associés à cette phase via FormatPhaseJour. */
     public readonly joursIds: number[],
     /** Associations détaillées (avec le nombre de tours saisi), mêmes jours que `joursIds`. */
-    public readonly jours: FormatPhaseJour[] = joursIds.map((editionJourId) => ({
-      editionJourId,
-      nbTours: null,
-    })),
+    public readonly jours: FormatPhaseJour[] = joursIds.map(
+      (editionJourId) => ({
+        editionJourId,
+        nbTours: null,
+      }),
+    ),
   ) {}
 }

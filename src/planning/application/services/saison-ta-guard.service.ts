@@ -49,8 +49,13 @@ export class SaisonTaGuardService {
   async editionProprietaire(
     enCours?: BasculeSaison | null,
   ): Promise<number | null> {
-    const courante = enCours === undefined ? await this.basculeRepo.enCours() : enCours;
-    if (courante && (courante.statut === 'PURGEE' || courante.statut === 'EQUIPES_SYNCHRONISEES')) {
+    const courante =
+      enCours === undefined ? await this.basculeRepo.enCours() : enCours;
+    if (
+      courante &&
+      (courante.statut === 'PURGEE' ||
+        courante.statut === 'EQUIPES_SYNCHRONISEES')
+    ) {
       return courante.editionId;
     }
     return (await this.basculeRepo.derniereTerminee())?.editionId ?? null;
@@ -63,13 +68,22 @@ export class SaisonTaGuardService {
     ]);
     const plage = plageEdition(jours.map((j) => jourDe(j.date)));
     const statsMatchs = plage ? await this.saisonRepo.statsMatchs(plage) : null;
-    return diagnostiquer({ editionId, plage, editionProprietaireId, statsMatchs });
+    return diagnostiquer({
+      editionId,
+      plage,
+      editionProprietaireId,
+      statsMatchs,
+    });
   }
 
   /** Lève un 409 structuré si la confirmation mélangerait deux saisons (B3). */
   async assertConfirmationAutorisee(editionId: number): Promise<void> {
     const enCours = await this.basculeRepo.enCours();
-    if (enCours && enCours.editionId === editionId && enCours.statut === 'PURGEE') {
+    if (
+      enCours &&
+      enCours.editionId === editionId &&
+      enCours.statut === 'PURGEE'
+    ) {
       throw conflitSaison(
         'BASCULE_EQUIPES_NON_SYNCHRONISEES',
         'La bascule de saison est en cours : synchronisez les équipes (étape 3 de « Préparer la nouvelle saison ») avant de confirmer le planning.',
@@ -78,7 +92,11 @@ export class SaisonTaGuardService {
     }
     const diagnostic = await this.diagnostiquer(editionId);
     if (diagnostic.refus) {
-      throw conflitSaison(diagnostic.refus.code, diagnostic.refus.message, diagnostic.refus.details);
+      throw conflitSaison(
+        diagnostic.refus.code,
+        diagnostic.refus.message,
+        diagnostic.refus.details,
+      );
     }
   }
 }

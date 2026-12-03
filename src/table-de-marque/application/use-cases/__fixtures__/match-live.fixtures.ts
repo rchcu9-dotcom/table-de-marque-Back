@@ -145,7 +145,11 @@ export function makeReglesMatch(
   overrides: Partial<{
     numMatch: number;
     tempsReglementaireSecondes: number;
-    typesPenalite: { code: string; libelle: string; dureeSecondesDefaut: number }[];
+    typesPenalite: {
+      code: string;
+      libelle: string;
+      dureeSecondesDefaut: number;
+    }[];
   }> = {},
 ) {
   return {
@@ -168,10 +172,15 @@ export function makeReglesService(regles = makeReglesMatch()) {
 
 /** ControleSaisieService simulé : n'oppose aucun blocage par défaut. */
 export function makeControleService(
-  overrides: Partial<{ verifierBut: jest.Mock; verifierPenalite: jest.Mock }> = {},
+  overrides: Partial<{
+    verifierBut: jest.Mock;
+    verifierPenalite: jest.Mock;
+  }> = {},
 ) {
   return {
-    verifierBut: overrides.verifierBut ?? jest.fn().mockResolvedValue(undefined),
-    verifierPenalite: overrides.verifierPenalite ?? jest.fn().mockResolvedValue(undefined),
+    verifierBut:
+      overrides.verifierBut ?? jest.fn().mockResolvedValue(undefined),
+    verifierPenalite:
+      overrides.verifierPenalite ?? jest.fn().mockResolvedValue(undefined),
   };
 }

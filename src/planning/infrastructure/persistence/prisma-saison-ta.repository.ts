@@ -8,7 +8,10 @@ import {
 import { PlageEdition } from '../../domain/saison/plage-edition';
 import { StatsMatchsTa } from '../../domain/saison/diagnostic-saison';
 import { TableComplement, TableDump } from '../../domain/saison/dump-ta';
-import { LigneTaEquipe, PlanSynchro } from '../../domain/saison/synchro-equipes';
+import {
+  LigneTaEquipe,
+  PlanSynchro,
+} from '../../domain/saison/synchro-equipes';
 import {
   LigneTaJoueur,
   PlanSynchroJoueurs,
@@ -19,7 +22,10 @@ import { VolumesEquipes } from '../../domain/saison/bascule-saison.entity';
 
 const OPTIONS_TX = { timeout: 60_000, maxWait: 10_000 };
 
-const nombre = (v: unknown): number => (v == null ? 0 : Number(String(v)));
+const nombre = (v: unknown): number =>
+  typeof v === 'number' || typeof v === 'bigint' || typeof v === 'string'
+    ? Number(v)
+    : 0;
 
 type Auteur = { utilisateurId: number | null; auteurEmail: string | null };
 
@@ -32,7 +38,12 @@ export class PrismaSaisonTaRepository extends SaisonTaRepository {
   async statsMatchs(plage: PlageEdition): Promise<StatsMatchsTa> {
     // DATEHEURE est naïf : comparaison SQL directe avec des chaînes 'YYYY-MM-DD HH:MM:SS' (B2).
     const [row] = await this.prisma.$queryRaw<
-      { total: unknown; hors: unknown; premiere: string | null; derniere: string | null }[]
+      {
+        total: unknown;
+        hors: unknown;
+        premiere: string | null;
+        derniere: string | null;
+      }[]
     >`
       SELECT COUNT(*) AS total,
              SUM(CASE WHEN DATEHEURE < ${plage.debut} OR DATEHEURE >= ${plage.finExclue} THEN 1 ELSE 0 END) AS hors,
@@ -105,7 +116,10 @@ export class PrismaSaisonTaRepository extends SaisonTaRepository {
     };
   }
 
-  async purger(basculeId: number, auteur: Auteur): Promise<Record<string, number>> {
+  async purger(
+    basculeId: number,
+    auteur: Auteur,
+  ): Promise<Record<string, number>> {
     return this.prisma.$transaction(async (tx) => {
       const maj = await tx.planningBasculeSaison.updateMany({
         where: { id: basculeId, statut: 'DUMP_OK' },
@@ -141,7 +155,11 @@ export class PrismaSaisonTaRepository extends SaisonTaRepository {
       select: { id: true, equipe: true, equipeRefId: true },
       orderBy: { id: 'asc' },
     });
-    return rows.map((r) => ({ id: r.id, equipe: r.equipe, equipeRefId: r.equipeRefId }));
+    return rows.map((r) => ({
+      id: r.id,
+      equipe: r.equipe,
+      equipeRefId: r.equipeRefId,
+    }));
   }
 
   async idsEquipesReferencees(): Promise<Set<number>> {
@@ -200,7 +218,11 @@ export class PrismaSaisonTaRepository extends SaisonTaRepository {
   async appliquerSynchro(
     plan: PlanSynchro,
     planJoueurs: PlanSynchroJoueurs,
-    journal: { basculeId: number; volumes: VolumesEquipes; auteur: Auteur } | null,
+    journal: {
+      basculeId: number;
+      volumes: VolumesEquipes;
+      auteur: Auteur;
+    } | null,
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       if (journal) {
