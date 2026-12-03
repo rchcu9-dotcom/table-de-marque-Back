@@ -20,16 +20,32 @@ describe('calculerGrille (G1)', () => {
       dureeMin: 40,
     });
     expect(grille.map((c) => hh(c.debut))).toEqual([
-      '11:20', '11:25', '11:30',
-      '12:00', '12:05', '12:10',
-      '12:40', '12:45', '12:50',
-      '13:20', '13:25', '13:30',
+      '11:20',
+      '11:25',
+      '11:30',
+      '12:00',
+      '12:05',
+      '12:10',
+      '12:40',
+      '12:45',
+      '12:50',
+      '13:20',
+      '13:25',
+      '13:30',
     ]);
     expect(grille.map((c) => [c.groupe, c.place])).toEqual([
-      [0, 0], [0, 1], [0, 2],
-      [1, 0], [1, 1], [1, 2],
-      [2, 0], [2, 1], [2, 2],
-      [3, 0], [3, 1], [3, 2],
+      [0, 0],
+      [0, 1],
+      [0, 2],
+      [1, 0],
+      [1, 1],
+      [1, 2],
+      [2, 0],
+      [2, 1],
+      [2, 2],
+      [3, 0],
+      [3, 1],
+      [3, 2],
     ]);
     expect(hh(grille[11].fin)).toBe('14:10');
     expect(grille.map((c) => c.index)).toEqual([...Array(12).keys()]);
@@ -46,12 +62,29 @@ describe('calculerGrille (G1)', () => {
       dureeMin: 40,
     });
     expect(grille.map((c) => hh(c.debut))).toEqual([
-      '09:30', '10:10',
-      '14:30', '15:10', '15:50', '16:30', '17:10', '17:50', '18:30', '19:10', '19:50', '20:30',
+      '09:30',
+      '10:10',
+      '14:30',
+      '15:10',
+      '15:50',
+      '16:30',
+      '17:10',
+      '17:50',
+      '18:30',
+      '19:10',
+      '19:50',
+      '20:30',
     ]);
-    expect(grille.map((c) => c.plage)).toEqual([0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+    expect(grille.map((c) => c.plage)).toEqual([
+      0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    ]);
     // Chaque plage repart de son propre début : groupe remis à 0.
-    expect(grille[2]).toMatchObject({ index: 2, plage: 1, groupe: 0, place: 0 });
+    expect(grille[2]).toMatchObject({
+      index: 2,
+      plage: 1,
+      groupe: 0,
+      place: 0,
+    });
   });
 
   it('groupe incomplet en fin de plage (13 créneaux, 3 places)', () => {
@@ -72,7 +105,12 @@ describe('calculerGrille (G1)', () => {
       decalageMin: 0,
       dureeMin: 30,
     });
-    expect(grille.map((c) => hh(c.debut))).toEqual(['12:00', '12:00', '12:30', '12:30']);
+    expect(grille.map((c) => hh(c.debut))).toEqual([
+      '12:00',
+      '12:00',
+      '12:30',
+      '12:30',
+    ]);
   });
 });
 
@@ -100,12 +138,29 @@ describe('verifierParametresGrille (G4)', () => {
     ['aucune plage', { plages: [] }, 'entre 1 et 10 plages'],
     [
       'trop de plages',
-      { plages: Array.from({ length: 11 }, () => ({ debut: a('09:00'), nbCreneaux: 1 })) },
+      {
+        plages: Array.from({ length: 11 }, () => ({
+          debut: a('09:00'),
+          nbCreneaux: 1,
+        })),
+      },
       'entre 1 et 10 plages',
     ],
-    ['date invalide', { plages: [{ debut: new Date('x'), nbCreneaux: 1 }] }, 'heure de début invalide'],
-    ['plage vide', { plages: [{ debut: a('09:00'), nbCreneaux: 0 }] }, 'nombre de créneaux'],
-    ['nombre non entier', { plages: [{ debut: a('09:00'), nbCreneaux: 1.5 }] }, 'nombre de créneaux'],
+    [
+      'date invalide',
+      { plages: [{ debut: new Date('x'), nbCreneaux: 1 }] },
+      'heure de début invalide',
+    ],
+    [
+      'plage vide',
+      { plages: [{ debut: a('09:00'), nbCreneaux: 0 }] },
+      'nombre de créneaux',
+    ],
+    [
+      'nombre non entier',
+      { plages: [{ debut: a('09:00'), nbCreneaux: 1.5 }] },
+      'nombre de créneaux',
+    ],
     [
       'total > 200',
       {
@@ -123,12 +178,18 @@ describe('verifierParametresGrille (G4)', () => {
     ['décalage négatif', { decalageMin: -1 }, 'décalage'],
     ['décalage 121', { decalageMin: 121 }, 'décalage'],
   ])('refuse : %s', (_l, modif, message) => {
-    expect(() => verifierParametresGrille({ ...ok, ...modif })).toThrow(GrilleInvalideError);
-    expect(() => verifierParametresGrille({ ...ok, ...modif })).toThrow(message);
+    expect(() => verifierParametresGrille({ ...ok, ...modif })).toThrow(
+      GrilleInvalideError,
+    );
+    expect(() => verifierParametresGrille({ ...ok, ...modif })).toThrow(
+      message,
+    );
   });
 
   it('calculerGrille vérifie avant de calculer', () => {
-    expect(() => calculerGrille({ ...ok, capacite: 0 })).toThrow(GrilleInvalideError);
+    expect(() => calculerGrille({ ...ok, capacite: 0 })).toThrow(
+      GrilleInvalideError,
+    );
   });
 });
 
@@ -144,15 +205,28 @@ describe('analyserGrille (G5)', () => {
   it('hors journée : fin après la fin du jour, ou début avant son début', () => {
     const r = analyserGrille(grille, { journee, existants: [] });
     // Groupe 2 : 12:00–12:40, 12:05–12:45, 12:10–12:50 → finissent après 12:30.
-    expect(r.creneaux.map((c) => c.horsJournee)).toEqual([false, false, false, true, true, true]);
+    expect(r.creneaux.map((c) => c.horsJournee)).toEqual([
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+    ]);
     expect(r.nbHorsJournee).toBe(3);
-    const tot = analyserGrille(grille, { journee: { debut: a('11:25'), fin: a('23:00') }, existants: [] });
+    const tot = analyserGrille(grille, {
+      journee: { debut: a('11:25'), fin: a('23:00') },
+      existants: [],
+    });
     expect(tot.creneaux[0].horsJournee).toBe(true);
     expect(tot.nbHorsJournee).toBe(1);
   });
 
   it('bornes exactes : fin = fin du jour, début = début du jour → dans la journée', () => {
-    const r = analyserGrille(grille, { journee: { debut: a('11:20'), fin: a('12:50') }, existants: [] });
+    const r = analyserGrille(grille, {
+      journee: { debut: a('11:20'), fin: a('12:50') },
+      existants: [],
+    });
     expect(r.nbHorsJournee).toBe(0);
   });
 
@@ -165,7 +239,14 @@ describe('analyserGrille (G5)', () => {
         { id: 43, debut: a('13:00'), fin: a('13:40') }, // après tout
       ],
     });
-    expect(r.creneaux.map((c) => c.chevauche)).toEqual([[42], [42], [42], [42], [], []]);
+    expect(r.creneaux.map((c) => c.chevauche)).toEqual([
+      [42],
+      [42],
+      [42],
+      [42],
+      [],
+      [],
+    ]);
     expect(r.nbChevauchements).toBe(4);
   });
 

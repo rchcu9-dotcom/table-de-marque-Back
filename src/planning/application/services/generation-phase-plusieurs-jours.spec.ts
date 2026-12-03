@@ -20,7 +20,7 @@ import {
 
 const CSV = path.resolve(
   __dirname,
-  '../../../../../data/exports/agenda-sportif-2027.csv',
+  '../../../../test/fixtures/agenda-sportif-2027.csv',
 );
 const lignesCsv = fs
   .readFileSync(CSV, 'utf8')

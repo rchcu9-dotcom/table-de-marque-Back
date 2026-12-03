@@ -18,7 +18,10 @@ import {
   RencontreAOrdonnancer,
 } from './ordonnancement-patinoire';
 
-const CSV = path.resolve(__dirname, '../../../../../data/exports/agenda-sportif-2027.csv');
+const CSV = path.resolve(
+  __dirname,
+  '../../../../test/fixtures/agenda-sportif-2027.csv',
+);
 const lignes = fs
   .readFileSync(CSV, 'utf8')
   .trim()
@@ -40,10 +43,14 @@ const GROUPES: Record<string, { id: number; ordre: number; phase: number }> = {
   Finale: { id: 21, ordre: 2, phase: 3 },
 };
 const SOURCE = (libelle: string): number | null =>
-  /Poule A$/.test(libelle) ? 12
-    : /Poule B$/.test(libelle) ? 13
-      : /Demi-finale 1$/.test(libelle) ? 14
-        : /Demi-finale 2$/.test(libelle) ? 15
+  /Poule A$/.test(libelle)
+    ? 12
+    : /Poule B$/.test(libelle)
+      ? 13
+      : /Demi-finale 1$/.test(libelle)
+        ? 14
+        : /Demi-finale 2$/.test(libelle)
+          ? 15
           : null;
 
 const REGLES_2027 = {
@@ -55,11 +62,17 @@ const REGLES_2027 = {
   dureeInterMatchMin: 0,
 };
 
-const DEBUT = { J1: '2027-05-29T09:00:00.000Z', J2: '2027-05-30T08:00:00.000Z' } as const;
+const DEBUT = {
+  J1: '2027-05-29T09:00:00.000Z',
+  J2: '2027-05-30T08:00:00.000Z',
+} as const;
 const hh = (d: Date) => d.toISOString().slice(11, 16);
 
 /** Rencontres d'un jour, dans l'ordre du CSV ; les tours de poule = blocs de 3 matchs par poule. */
-function rencontresDu(jour: 'J1' | 'J2', premierTour: number): RencontreAOrdonnancer[] {
+function rencontresDu(
+  jour: 'J1' | 'J2',
+  premierTour: number,
+): RencontreAOrdonnancer[] {
   const parGroupe: Record<number, number> = {};
   return lignes
     .filter((l) => l[0] === jour && l[4] !== '')
@@ -89,8 +102,18 @@ function ordonnancer(jour: 'J1' | 'J2') {
   const o = ordonnancerJour(rencontres, new Date(DEBUT[jour]), REGLES_2027);
   const parCle = new Map(rencontres.map((r) => [r.cle, r]));
   const sequence = [
-    ...o.matchs.map((m) => ({ debut: m.debut, fin: m.fin, rencontre: parCle.get(m.cle)!, motif: null as string | null })),
-    ...o.surfacages.map((s) => ({ debut: s.debut, fin: s.fin, rencontre: null, motif: s.motif as string })),
+    ...o.matchs.map((m) => ({
+      debut: m.debut,
+      fin: m.fin,
+      rencontre: parCle.get(m.cle)!,
+      motif: null as string | null,
+    })),
+    ...o.surfacages.map((s) => ({
+      debut: s.debut,
+      fin: s.fin,
+      rencontre: null,
+      motif: s.motif as string,
+    })),
   ].sort((a, b) => a.debut.getTime() - b.debut.getTime());
   return { o, rencontres, sequence };
 }
@@ -107,13 +130,17 @@ describe('Golden 2027 — ordonnancement sur la patinoire', () => {
         attendu(jour).map((l) => `${l[2]}-${l[3]}`),
       );
       expect(sequence.map((x) => (x.motif ? 'Surfaçage' : 'match'))).toEqual(
-        attendu(jour).map((l) => (l[5] === 'Surfaçage' ? 'Surfaçage' : 'match')),
+        attendu(jour).map((l) =>
+          l[5] === 'Surfaçage' ? 'Surfaçage' : 'match',
+        ),
       );
     });
 
     it('critère 4 : même groupe que le CSV à chaque position de poule (alternance A, B)', () => {
       const { sequence } = ordonnancer(jour);
-      const groupesObtenus = sequence.filter((x) => x.rencontre?.estPoule).map((x) => x.rencontre!.groupeId);
+      const groupesObtenus = sequence
+        .filter((x) => x.rencontre?.estPoule)
+        .map((x) => x.rencontre!.groupeId);
       const groupesAttendus = attendu(jour)
         .filter((l) => l[5] === 'Brassage')
         .map((l) => GROUPES[l[6]].id);
@@ -126,7 +153,9 @@ describe('Golden 2027 — ordonnancement sur la patinoire', () => {
       const etapes = etapesDuJour(rencontres);
       let curseur = 0;
       for (const etape of etapes) {
-        const positions = etape.map((r) => position.get(r.cle)!).sort((a, b) => a - b);
+        const positions = etape
+          .map((r) => position.get(r.cle)!)
+          .sort((a, b) => a - b);
         expect(positions).toEqual(etape.map((_, i) => curseur + i));
         curseur += etape.length;
       }
@@ -153,7 +182,9 @@ describe('Golden 2027 — ordonnancement sur la patinoire', () => {
       ['13:57', 'BLOC'],
       ['15:56', 'AVANT_FINALE'],
     ]);
-    const phases = sequence.filter((x) => x.rencontre).map((x) => x.rencontre!.phaseOrdre);
+    const phases = sequence
+      .filter((x) => x.rencontre)
+      .map((x) => x.rencontre!.phaseOrdre);
     expect(phases).toEqual([1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3]);
     const derniers = sequence.slice(-3);
     expect(derniers[0].rencontre!.groupeId).toBe(20); // petite finale
@@ -165,7 +196,9 @@ describe('Golden 2027 — ordonnancement sur la patinoire', () => {
   it('critère 3 : aucune demie ni aucun match de classement avant la fin des poules + délai (11:45)', () => {
     const { sequence } = ordonnancer('J2');
     const finPoules = Math.max(
-      ...sequence.filter((x) => x.rencontre?.estPoule).map((x) => x.fin.getTime()),
+      ...sequence
+        .filter((x) => x.rencontre?.estPoule)
+        .map((x) => x.fin.getTime()),
     );
     const phase2 = sequence.filter((x) => x.rencontre?.phaseOrdre === 2);
     expect(phase2).toHaveLength(6);
@@ -180,12 +213,22 @@ describe('Golden 2027 — ordonnancement sur la patinoire', () => {
     (jour) => {
       const { o, rencontres } = ordonnancer(jour);
       // Ordre exact du CSV, rejoué sur les mêmes règles (repos pire cas des placeholders).
-      const csv = placerFile(rencontresDu(jour, jour === 'J1' ? 0 : 4), new Date(DEBUT[jour]), REGLES_2027);
+      const csv = placerFile(
+        rencontresDu(jour, jour === 'J1' ? 0 : 4),
+        new Date(DEBUT[jour]),
+        REGLES_2027,
+      );
       const parCle = new Map(rencontres.map((r) => [r.cle, r]));
-      const obtenu = placerFile(o.matchs.map((m) => parCle.get(m.cle)!), new Date(DEBUT[jour]), REGLES_2027);
+      const obtenu = placerFile(
+        o.matchs.map((m) => parCle.get(m.cle)!),
+        new Date(DEBUT[jour]),
+        REGLES_2027,
+      );
       expect(o.reposMinimalMin).toBe(Math.min(...obtenu.repos));
       expect(o.reposMinimalMin!).toBeGreaterThanOrEqual(Math.min(...csv.repos));
-      expect(comparerLeximin(obtenu.repos, csv.repos)).toBeGreaterThanOrEqual(0);
+      expect(comparerLeximin(obtenu.repos, csv.repos)).toBeGreaterThanOrEqual(
+        0,
+      );
     },
   );
 

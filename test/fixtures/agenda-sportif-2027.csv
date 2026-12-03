@@ -1,0 +1,49 @@
+﻿Jour;Date;Début;Fin;N°;Phase;Groupe;Équipe 1;Équipe 2
+J1;sam. 29/05/2027;09:00;09:27;1;Brassage;Poule A;Meudon;Caen
+J1;sam. 29/05/2027;09:27;09:54;2;Brassage;Poule B;Neuilly;Meyrin
+J1;sam. 29/05/2027;09:54;10:21;3;Brassage;Poule A;Champigny;Tours
+J1;sam. 29/05/2027;10:21;10:48;4;Brassage;Poule B;Dammarie;Le Mans
+J1;sam. 29/05/2027;10:48;11:08;;Surfaçage;;;
+J1;sam. 29/05/2027;11:08;11:35;5;Brassage;Poule A;Les Volants;Rennes
+J1;sam. 29/05/2027;11:35;12:02;6;Brassage;Poule B;La Roche;Brest
+J1;sam. 29/05/2027;12:02;12:29;7;Brassage;Poule A;Meudon;Tours
+J1;sam. 29/05/2027;12:29;12:56;8;Brassage;Poule B;Neuilly;Le Mans
+J1;sam. 29/05/2027;12:56;13:16;;Surfaçage;;;
+J1;sam. 29/05/2027;13:16;13:43;9;Brassage;Poule A;Caen;Rennes
+J1;sam. 29/05/2027;13:43;14:10;10;Brassage;Poule B;Meyrin;Brest
+J1;sam. 29/05/2027;14:10;14:37;11;Brassage;Poule A;Champigny;Les Volants
+J1;sam. 29/05/2027;14:37;15:04;12;Brassage;Poule B;Dammarie;La Roche
+J1;sam. 29/05/2027;15:04;15:24;;Surfaçage;;;
+J1;sam. 29/05/2027;15:24;15:51;13;Brassage;Poule A;Meudon;Rennes
+J1;sam. 29/05/2027;15:51;16:18;14;Brassage;Poule B;Neuilly;Brest
+J1;sam. 29/05/2027;16:18;16:45;15;Brassage;Poule A;Tours;Les Volants
+J1;sam. 29/05/2027;16:45;17:12;16;Brassage;Poule B;Le Mans;La Roche
+J1;sam. 29/05/2027;17:12;17:32;;Surfaçage;;;
+J1;sam. 29/05/2027;17:32;17:59;17;Brassage;Poule A;Caen;Champigny
+J1;sam. 29/05/2027;17:59;18:26;18;Brassage;Poule B;Meyrin;Dammarie
+J1;sam. 29/05/2027;18:26;18:53;19;Brassage;Poule A;Meudon;Les Volants
+J1;sam. 29/05/2027;18:53;19:20;20;Brassage;Poule B;Neuilly;La Roche
+J1;sam. 29/05/2027;19:20;19:40;;Surfaçage;;;
+J1;sam. 29/05/2027;19:40;20:07;21;Brassage;Poule A;Rennes;Champigny
+J1;sam. 29/05/2027;20:07;20:34;22;Brassage;Poule B;Brest;Dammarie
+J1;sam. 29/05/2027;20:34;21:01;23;Brassage;Poule A;Tours;Caen
+J1;sam. 29/05/2027;21:01;21:28;24;Brassage;Poule B;Le Mans;Meyrin
+J2;dim. 30/05/2027;08:00;08:27;25;Brassage;Poule A;Les Volants;Caen
+J2;dim. 30/05/2027;08:27;08:54;26;Brassage;Poule B;Brest;Le Mans
+J2;dim. 30/05/2027;08:54;09:21;27;Brassage;Poule A;Rennes;Tours
+J2;dim. 30/05/2027;09:21;09:48;28;Brassage;Poule B;La Roche;Meyrin
+J2;dim. 30/05/2027;09:48;10:08;;Surfaçage;;;
+J2;dim. 30/05/2027;10:08;10:35;29;Brassage;Poule A;Meudon;Champigny
+J2;dim. 30/05/2027;10:35;11:02;30;Brassage;Poule B;Neuilly;Dammarie
+J2;dim. 30/05/2027;11:02;11:22;;Surfaçage;;;
+J2;dim. 30/05/2027;11:22;11:45;;Pause — clôture des classements de poule;;;
+J2;dim. 30/05/2027;11:45;12:18;31;Classement;Match 11e place;6e Poule A;6e Poule B
+J2;dim. 30/05/2027;12:18;12:51;32;Classement;Match 9e place;5e Poule A;5e Poule B
+J2;dim. 30/05/2027;12:51;13:24;33;Demi-finales;Demi-finale 1;1er Poule A;2e Poule B
+J2;dim. 30/05/2027;13:24;13:57;34;Demi-finales;Demi-finale 2;1er Poule B;2e Poule A
+J2;dim. 30/05/2027;13:57;14:17;;Surfaçage;;;
+J2;dim. 30/05/2027;14:17;14:50;35;Classement;Match 7e place;4e Poule A;4e Poule B
+J2;dim. 30/05/2027;14:50;15:23;36;Classement;Match 5e place;3e Poule A;3e Poule B
+J2;dim. 30/05/2027;15:23;15:56;37;Finales;Petite finale;Perdant Demi-finale 1;Perdant Demi-finale 2
+J2;dim. 30/05/2027;15:56;16:16;;Surfaçage;;;
+J2;dim. 30/05/2027;16:16;16:49;38;Finales;Finale;Vainqueur Demi-finale 1;Vainqueur Demi-finale 2
