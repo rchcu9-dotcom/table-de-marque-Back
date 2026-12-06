@@ -45,6 +45,10 @@ function toMatchResponse(match: Match): MatchResponse {
     phase: match.phase ?? null,
     jour: match.jour ?? null,
     ecart: match.ecart ?? null,
+    groupeId: match.groupeId ?? null,
+    groupeNom: match.groupeNom ?? null,
+    phaseId: match.phaseId ?? null,
+    phaseNom: match.phaseNom ?? null,
   };
 }
 

@@ -213,55 +213,49 @@ export class MatchCacheService implements MatchRepository {
       (a.teamBLogo ?? null) === (b.teamBLogo ?? null) &&
       (a.pouleCode ?? null) === (b.pouleCode ?? null) &&
       (a.pouleName ?? null) === (b.pouleName ?? null) &&
-      (a.ecart ?? null) === (b.ecart ?? null)
+      (a.ecart ?? null) === (b.ecart ?? null) &&
+      (a.groupeId ?? null) === (b.groupeId ?? null) &&
+      (a.groupeNom ?? null) === (b.groupeNom ?? null) &&
+      (a.phaseId ?? null) === (b.phaseId ?? null) &&
+      (a.phaseNom ?? null) === (b.phaseNom ?? null)
     );
   }
 
   private normalize(matches: Match[]): Match[] {
-    return matches.map(
-      (m) =>
-        new Match(
-          m.id,
-          new Date(m.date),
-          m.teamA,
-          m.teamB,
-          m.status,
-          m.scoreA ?? null,
-          m.scoreB ?? null,
-          m.teamALogo ?? null,
-          m.teamBLogo ?? null,
-          m.pouleCode ?? null,
-          m.pouleName ?? null,
-          m.competitionType ?? '5v5',
-          m.surface ?? 'GG',
-          m.phase ?? null,
-          m.jour ?? null,
-          m.ecart ?? null,
-        ),
-    );
+    return matches.map((m) => this.copier(m));
   }
 
   private cloneMatches(matches: Match[]): Match[] {
-    return matches.map(
-      (m) =>
-        new Match(
-          m.id,
-          new Date(m.date),
-          m.teamA,
-          m.teamB,
-          m.status,
-          m.scoreA ?? null,
-          m.scoreB ?? null,
-          m.teamALogo ?? null,
-          m.teamBLogo ?? null,
-          m.pouleCode ?? null,
-          m.pouleName ?? null,
-          m.competitionType ?? '5v5',
-          m.surface ?? 'GG',
-          m.phase ?? null,
-          m.jour ?? null,
-          m.ecart ?? null,
-        ),
+    return matches.map((m) => this.copier(m));
+  }
+
+  /**
+   * Copie complète d'un match, rattachement au groupe compris (ADR-008, spec
+   * tournoi-5v5-selon-formule-sportive A6) : sans ces 4 champs, GET /matches
+   * perd groupeId et la page 5v5 reste en repli legacy.
+   */
+  private copier(m: Match): Match {
+    return new Match(
+      m.id,
+      new Date(m.date),
+      m.teamA,
+      m.teamB,
+      m.status,
+      m.scoreA ?? null,
+      m.scoreB ?? null,
+      m.teamALogo ?? null,
+      m.teamBLogo ?? null,
+      m.pouleCode ?? null,
+      m.pouleName ?? null,
+      m.competitionType ?? '5v5',
+      m.surface ?? 'GG',
+      m.phase ?? null,
+      m.jour ?? null,
+      m.ecart ?? null,
+      m.groupeId ?? null,
+      m.groupeNom ?? null,
+      m.phaseId ?? null,
+      m.phaseNom ?? null,
     );
   }
 
@@ -284,6 +278,10 @@ export class MatchCacheService implements MatchRepository {
       phase: m.phase ?? null,
       jour: m.jour ?? null,
       ecart: m.ecart ?? null,
+      groupeId: m.groupeId ?? null,
+      groupeNom: m.groupeNom ?? null,
+      phaseId: m.phaseId ?? null,
+      phaseNom: m.phaseNom ?? null,
     }));
     return createHash('sha256').update(JSON.stringify(plain)).digest('hex');
   }

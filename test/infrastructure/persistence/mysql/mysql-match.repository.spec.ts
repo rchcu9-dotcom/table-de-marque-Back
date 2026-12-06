@@ -161,7 +161,80 @@ describe('MySqlMatchRepository', () => {
     const result = await repo.findAll();
 
     expect(result.length).toBeGreaterThan(0);
-    expect(queryRaw).toHaveBeenCalledTimes(3);
+    // 4e lecture = rattachements match ↔ groupe (ADR-008).
+    expect(queryRaw).toHaveBeenCalledTimes(4);
+    const sqls = queryRaw.mock.calls.map((c) =>
+      (c[0] as TemplateStringsArray).join('?'),
+    );
+    expect(sqls[3]).toMatch(/planning_match_groupes/);
+  });
+
+  describe('rattachement au groupe du graphe (ADR-008, A6)', () => {
+    const rattachementRow = {
+      num_match: 1,
+      groupe_id: 42,
+      phase_id: 7,
+      code_poule: 'A',
+      groupe_nom: 'Poule A',
+      phase_nom: 'Phase finale',
+      phase_ordre: 3,
+      phase_ordre_max: 3,
+    };
+
+    it('un match rattaché prend code, nom de groupe, phase et ids du graphe', async () => {
+      const { repo, queryRaw } = buildRepo([
+        matchRow({ NUM_MATCH: 1, DATEHEURE_SQL: '2027-05-29 09:00:00' }),
+        matchRow({ NUM_MATCH: 2, DATEHEURE_SQL: '2027-05-29 10:00:00' }),
+      ]);
+      queryRaw.mockResolvedValueOnce([rattachementRow]);
+
+      const result = await repo.findAll();
+      const m1 = result.find((m) => m.id === '1');
+      const m2 = result.find((m) => m.id === '2');
+
+      expect(m1).toMatchObject({
+        pouleCode: 'A',
+        pouleName: 'Poule A',
+        phase: 'finales',
+        groupeId: 42,
+        groupeNom: 'Poule A',
+        phaseId: 7,
+        phaseNom: 'Phase finale',
+      });
+      // Non rattaché : chemin legacy, champs graphe à null.
+      expect(m2).toMatchObject({
+        groupeId: null,
+        groupeNom: null,
+        phaseId: null,
+        phaseNom: null,
+      });
+    });
+
+    it('table planning_match_groupes absente : lecture ignorée, repli legacy', async () => {
+      const { repo, queryRaw } = buildRepo([matchRow({ NUM_MATCH: 1 })]);
+      queryRaw.mockRejectedValueOnce(
+        Object.assign(
+          new Error(
+            "Raw query failed. Code: `1146`. Message: `Table 'x.planning_match_groupes' doesn't exist`",
+          ),
+          { code: 'P2010' },
+        ),
+      );
+
+      const result = await repo.findAll();
+
+      expect(result.find((m) => m.id === '1')).toMatchObject({
+        groupeId: null,
+        pouleCode: 'A',
+      });
+    });
+
+    it('une autre erreur de lecture des rattachements est propagée', async () => {
+      const { repo, queryRaw } = buildRepo([matchRow({ NUM_MATCH: 1 })]);
+      queryRaw.mockRejectedValueOnce(new Error('connexion perdue'));
+
+      await expect(repo.findAll()).rejects.toThrow('connexion perdue');
+    });
   });
 
   it('computes challenge status from players attempts', async () => {
@@ -199,6 +272,46 @@ describe('MySqlMatchRepository', () => {
 
     expect(ongoingChallenge?.status).toBe('ongoing');
     expect(plannedChallenge?.status).toBe('planned');
+    nowSpy.mockRestore();
+  });
+
+  it('reads POSITION and goalie columns from ta_joueurs', async () => {
+    const { repo, queryRaw } = buildRepo([]);
+    await repo.findAll();
+    const sql = (queryRaw.mock.calls[2][0] as TemplateStringsArray).join('?');
+    expect(sql).toMatch(/\bPOSITION\b/);
+    expect(sql).toMatch(/\bGARDIEN_TIME_VITESSE\b/);
+    expect(sql).toMatch(/\bGARDIEN_TIME_ATELIER\b/);
+    expect(sql).toMatch(/FROM ta_joueurs/);
+  });
+
+  it('challenge status: blank players stay planned, team with complete goalie finishes by completion', async () => {
+    const nowSpy = jest
+      .spyOn(Date, 'now')
+      .mockReturnValue(new Date('2026-05-23T09:10:00Z').getTime());
+    const challengeEquipeRows: TaEquipeRow[] = [
+      ...equipeRows,
+      // Créneau 11:00 Paris = 09:00Z → en cours à 09:10Z (créneau de 40 min).
+      { ID: 20, EQUIPE: 'Vierge Team', IMAGE: null, CHALLENGE_SAMEDI_SQL: '2026-05-23 11:00:00' },
+      { ID: 21, EQUIPE: 'Complete Team', IMAGE: null, CHALLENGE_SAMEDI_SQL: '2026-05-23 11:00:00' },
+    ];
+    const blank = { TIME_VITESSE: 0, TIME_SLALOM: 0, TIR1: null, TIR2: null, TIR3: null, GARDIEN_TIME_VITESSE: 0, GARDIEN_TIME_ATELIER: 0 };
+    const queryRaw = jest
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(challengeEquipeRows)
+      .mockResolvedValueOnce([
+        { ID: 1, EQUIPE_ID: 20, POSITION: 'A', ...blank },
+        { ID: 2, EQUIPE_ID: 20, POSITION: 'G', ...blank },
+        { ID: 3, EQUIPE_ID: 21, POSITION: 'A', ...blank, TIME_VITESSE: 7000, TIME_SLALOM: 20000, TIR1: 0, TIR2: 0, TIR3: 0 },
+        { ID: 4, EQUIPE_ID: 21, POSITION: 'G', ...blank, GARDIEN_TIME_VITESSE: 8000, GARDIEN_TIME_ATELIER: 30000 },
+      ]);
+    const prisma = { $queryRaw: queryRaw } as unknown as PrismaService;
+    const repo = new MySqlMatchRepository(prisma, new MatchEnrichmentService());
+
+    const result = await repo.findAll();
+    expect(result.find((m) => m.id === 'challenge-20')?.status).toBe('planned');
+    expect(result.find((m) => m.id === 'challenge-21')?.status).toBe('finished');
     nowSpy.mockRestore();
   });
 });

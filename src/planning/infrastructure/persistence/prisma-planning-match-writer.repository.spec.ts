@@ -7,6 +7,13 @@ function makePrisma() {
     planningMatchSlot: {
       upsert: jest.fn().mockResolvedValue({}),
     },
+    planningMatchGroupe: {
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      createMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
+    formatGroupe: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
   };
   const prisma = {
     $transaction: jest.fn(async (cb: (tx: typeof tx) => Promise<void>) => cb(tx)),
@@ -67,6 +74,81 @@ describe('PrismaPlanningMatchWriter', () => {
       expect(valeurs[0]).toContain('2027-05-29 09:00:00');
       expect(valeurs[1]).toContain('2027-01-16 09:00:00');
       expect(valeurs.flat().some((v) => v instanceof Date)).toBe(false);
+    });
+
+    describe('rattachement match ↔ groupe (ADR-008)', () => {
+      const refs = new Map([['real:1', 1], ['real:2', 2]]);
+
+      it("remplace les rattachements de l'édition dans la même transaction", async () => {
+        const { prisma, tx } = makePrisma();
+        tx.formatGroupe.findMany.mockResolvedValue([
+          { id: 10, phaseId: 100 },
+          { id: 11, phaseId: 101 },
+        ]);
+        const writer = new PrismaPlanningMatchWriter(prisma as any);
+        const matches = [
+          makeMatchGenere({ numMatch: 1, groupeId: 10, poule: 'A' }),
+          // Le fixture remplace `poule: null` par 'A' (??) : forcé après coup.
+          Object.assign(makeMatchGenere({ numMatch: 2, groupeId: 11 }), { poule: null }),
+        ];
+
+        await writer.ecrireMatchs(matches, refs, 7);
+
+        expect(tx.planningMatchGroupe.deleteMany).toHaveBeenCalledWith({
+          where: { editionId: 7 },
+        });
+        expect(tx.formatGroupe.findMany).toHaveBeenCalledWith({
+          where: { id: { in: [10, 11] } },
+          select: { id: true, phaseId: true },
+        });
+        expect(tx.planningMatchGroupe.createMany).toHaveBeenCalledWith({
+          data: [
+            { editionId: 7, numMatch: 1, groupeId: 10, phaseId: 100, codePoule: 'A' },
+            { editionId: 7, numMatch: 2, groupeId: 11, phaseId: 101, codePoule: null },
+          ],
+        });
+      });
+
+      it('ignore un groupe introuvable, un match sans groupe et un numMatch en double ; tronque code_poule à 4', async () => {
+        const { prisma, tx } = makePrisma();
+        tx.formatGroupe.findMany.mockResolvedValue([{ id: 10, phaseId: 100 }]);
+        const writer = new PrismaPlanningMatchWriter(prisma as any);
+        const matches = [
+          makeMatchGenere({ numMatch: 1, groupeId: 10, poule: 'ABCDEF' }),
+          makeMatchGenere({ numMatch: 1, groupeId: 10, poule: 'B' }),
+          makeMatchGenere({ numMatch: 2, groupeId: 99 }),
+          makeMatchGenere({ numMatch: 3, groupeId: null }),
+        ];
+
+        await writer.ecrireMatchs(matches, refs, 7);
+
+        expect(tx.planningMatchGroupe.createMany).toHaveBeenCalledWith({
+          data: [{ editionId: 7, numMatch: 1, groupeId: 10, phaseId: 100, codePoule: 'ABCD' }],
+        });
+      });
+
+      it("vide les rattachements sans relire les groupes quand aucun match n'a de groupe", async () => {
+        const { prisma, tx } = makePrisma();
+        const writer = new PrismaPlanningMatchWriter(prisma as any);
+
+        await writer.ecrireMatchs([makeMatchGenere({ numMatch: 1, groupeId: null })], refs, 7);
+
+        expect(tx.planningMatchGroupe.deleteMany).toHaveBeenCalledTimes(1);
+        expect(tx.formatGroupe.findMany).not.toHaveBeenCalled();
+        expect(tx.planningMatchGroupe.createMany).not.toHaveBeenCalled();
+      });
+
+      it("fait échouer la confirmation si la table est absente (non tolérant)", async () => {
+        const { prisma, tx } = makePrisma();
+        tx.planningMatchGroupe.deleteMany.mockRejectedValue(
+          Object.assign(new Error('table planning_match_groupes does not exist'), { code: 'P2021' }),
+        );
+        const writer = new PrismaPlanningMatchWriter(prisma as any);
+
+        await expect(
+          writer.ecrireMatchs([makeMatchGenere({ numMatch: 1, groupeId: 10 })], refs, 7),
+        ).rejects.toThrow('planning_match_groupes');
+      });
     });
 
     it('ne crée aucun slot quand les deux côtés du match sont déjà résolus', async () => {

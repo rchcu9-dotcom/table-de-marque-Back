@@ -16,5 +16,13 @@ export class Match {
     public phase: 'brassage' | 'qualification' | 'finales' | null = null,
     public jour: 'J1' | 'J2' | 'J3' | null = null,
     public ecart: number | null = null,
+    /**
+     * Rattachement au groupe du format de compétition (ADR-008, spec
+     * tournoi-5v5-selon-formule-sportive A6) ; null sans rattachement (legacy).
+     */
+    public groupeId: number | null = null,
+    public groupeNom: string | null = null,
+    public phaseId: number | null = null,
+    public phaseNom: string | null = null,
   ) {}
 }

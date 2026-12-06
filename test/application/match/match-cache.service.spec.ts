@@ -56,7 +56,10 @@ describe('MatchCacheService', () => {
 
   it('hydrates the cache on first call and avoids duplicate fetches when unchanged', async () => {
     const fakeRepo = new FakeMatchRepository(snapshots);
-    const cache = new MatchCacheService(fakeRepo as unknown as MatchRepository, new MatchStreamService());
+    const cache = new MatchCacheService(
+      fakeRepo as unknown as MatchRepository,
+      new MatchStreamService(),
+    );
 
     const first = await cache.findAll();
     expect(first).toHaveLength(1);
@@ -74,7 +77,10 @@ describe('MatchCacheService', () => {
   it('detects added/updated matches and updates metadata', async () => {
     const fakeRepo = new FakeMatchRepository(snapshots);
     const stream = new MatchStreamService();
-    const cache = new MatchCacheService(fakeRepo as unknown as MatchRepository, stream);
+    const cache = new MatchCacheService(
+      fakeRepo as unknown as MatchRepository,
+      stream,
+    );
 
     await cache.refresh(true);
     expect(cache.getMetadata().cacheSize).toBe(1);
@@ -96,5 +102,80 @@ describe('MatchCacheService', () => {
     expect(match?.scoreA).toBe(3);
     expect(events.length).toBeGreaterThan(0);
     expect(events[events.length - 1].diff.updated).toContain('1');
+  });
+
+  // ADR-008 / spec tournoi-5v5-selon-formule-sportive A6 : le rattachement au groupe
+  // doit survivre au cache, sinon GET /matches le perd et la page 5v5 reste en legacy.
+  it('conserve le rattachement au groupe (groupeId, groupeNom, phaseId, phaseNom)', async () => {
+    const rattache = () =>
+      new Match(
+        '7',
+        now,
+        'Team A',
+        'Team B',
+        'planned',
+        null,
+        null,
+        null,
+        null,
+        'A',
+        'Poule A',
+        '5v5',
+        'GG',
+        null,
+        'J1',
+        null,
+        12,
+        'Poule A',
+        5,
+        'Brassage',
+      );
+    const repo = {
+      findAll: async () => [rattache()],
+    } as unknown as MatchRepository;
+    const cache = new MatchCacheService(repo, new MatchStreamService());
+
+    const [m] = await cache.findAll();
+    expect(m.groupeId).toBe(12);
+    expect(m.groupeNom).toBe('Poule A');
+    expect(m.phaseId).toBe(5);
+    expect(m.phaseNom).toBe('Brassage');
+    expect((await cache.findById('7'))?.groupeId).toBe(12);
+  });
+
+  it('détecte un changement de rattachement comme une mise à jour', async () => {
+    let groupeId: number | null = null;
+    const repo = {
+      findAll: async () => [
+        new Match(
+          '7',
+          now,
+          'Team A',
+          'Team B',
+          'planned',
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          '5v5',
+          'GG',
+          null,
+          'J1',
+          null,
+          groupeId,
+          null,
+          null,
+          null,
+        ),
+      ],
+    } as unknown as MatchRepository;
+    const cache = new MatchCacheService(repo, new MatchStreamService());
+    await cache.refresh(true);
+    groupeId = 12;
+    const diff = await cache.refresh();
+    expect(diff.updated).toContain('7');
+    expect((await cache.findById('7'))?.groupeId).toBe(12);
   });
 });

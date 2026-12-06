@@ -68,3 +68,67 @@ describe('MatchEnrichmentService.inferJ3PouleCode', () => {
     ).toBe('I');
   });
 });
+
+describe('MatchEnrichmentService.buildChallengeProgressByTeam (règle atelier-saisi)', () => {
+  const svc = new MatchEnrichmentService();
+  const vierge = (ID: number, EQUIPE_ID: number, POSITION: string | null = 'A') => ({
+    ID,
+    EQUIPE_ID,
+    POSITION,
+    TIME_VITESSE: 0,
+    TIME_SLALOM: 0,
+    TIR1: null,
+    TIR2: null,
+    TIR3: null,
+    GARDIEN_TIME_VITESSE: 0,
+    GARDIEN_TIME_ATELIER: 0,
+  });
+  const champComplet = (ID: number, EQUIPE_ID: number) => ({
+    ...vierge(ID, EQUIPE_ID),
+    TIME_VITESSE: 7000,
+    TIME_SLALOM: 20000,
+    TIR1: 1,
+    TIR2: 0,
+    TIR3: 2,
+  });
+
+  it('équipe de joueurs vierges : non commencée, 0 complet', () => {
+    const map = svc.buildChallengeProgressByTeam([vierge(1, 1), vierge(2, 1), vierge(3, 1, 'G')]);
+    expect(map.get(1)).toEqual({ hasAnyAttempt: false, playersCount: 3, completedCount: 0 });
+  });
+
+  it('un tir saisi à 0 suffit à commencer', () => {
+    const map = svc.buildChallengeProgressByTeam([{ ...vierge(1, 1), TIR2: 0 }]);
+    expect(map.get(1)?.hasAnyAttempt).toBe(true);
+    expect(map.get(1)?.completedCount).toBe(0);
+  });
+
+  it('NB_PORTES ou colonnes gardien ne comptent pas pour un joueur de champ', () => {
+    const map = svc.buildChallengeProgressByTeam([
+      { ...vierge(1, 1), GARDIEN_TIME_VITESSE: 8000, GARDIEN_TIME_ATELIER: 30000 },
+    ]);
+    expect(map.get(1)?.hasAnyAttempt).toBe(false);
+  });
+
+  it('gardien complet compté comme complet (POSITION lue) : équipe entièrement passée', () => {
+    const map = svc.buildChallengeProgressByTeam([
+      champComplet(1, 1),
+      champComplet(2, 1),
+      { ...vierge(3, 1, 'G'), GARDIEN_TIME_VITESSE: 8000, GARDIEN_TIME_ATELIER: 30000 },
+    ]);
+    expect(map.get(1)).toEqual({ hasAnyAttempt: true, playersCount: 3, completedCount: 3 });
+  });
+
+  it('gardien partiel : commencé mais pas complet', () => {
+    const map = svc.buildChallengeProgressByTeam([
+      { ...vierge(3, 2, 'G'), GARDIEN_TIME_VITESSE: 8000 },
+    ]);
+    expect(map.get(2)).toEqual({ hasAnyAttempt: true, playersCount: 1, completedCount: 0 });
+  });
+
+  it('agrège par équipe', () => {
+    const map = svc.buildChallengeProgressByTeam([champComplet(1, 1), vierge(2, 2)]);
+    expect(map.get(1)?.completedCount).toBe(1);
+    expect(map.get(2)?.hasAnyAttempt).toBe(false);
+  });
+});

@@ -19,6 +19,10 @@ import {
   inferJ3SquareCodeFromText,
   parseJ3ParticipantLabel,
 } from '@/domain/match/services/j3-bracket.utils';
+import {
+  PerfsChallengeTa,
+  progressionJoueur,
+} from '@/domain/challenge/services/atelier-saisi';
 
 export type TaMatchRow = {
   NUM_MATCH: number;
@@ -42,14 +46,9 @@ export type TaEquipeRow = {
   CHALLENGE_SAMEDI_SQL: string | null;
 };
 
-export type TaJoueurChallengeRow = {
+export type TaJoueurChallengeRow = PerfsChallengeTa & {
   ID: number;
   EQUIPE_ID: number;
-  TIME_VITESSE: number | null;
-  TIME_SLALOM: number | null;
-  TIR1: number | null;
-  TIR2: number | null;
-  TIR3: number | null;
 };
 
 export type DayPouleMap = {
@@ -365,20 +364,9 @@ export class MatchEnrichmentService {
         completedCount: 0,
       };
       current.playersCount += 1;
-      const hasAnyAttempt =
-        (row.TIME_VITESSE ?? 0) > 0 ||
-        (row.TIME_SLALOM ?? 0) > 0 ||
-        row.TIR1 !== null ||
-        row.TIR2 !== null ||
-        row.TIR3 !== null;
-      if (hasAnyAttempt) current.hasAnyAttempt = true;
-      const hasCompletedAttempt =
-        (row.TIME_VITESSE ?? 0) > 0 &&
-        (row.TIME_SLALOM ?? 0) > 0 &&
-        row.TIR1 !== null &&
-        row.TIR2 !== null &&
-        row.TIR3 !== null;
-      if (hasCompletedAttempt) current.completedCount += 1;
+      const { aCommence, estComplet } = progressionJoueur(row);
+      if (aCommence) current.hasAnyAttempt = true;
+      if (estComplet) current.completedCount += 1;
       progressByTeam.set(row.EQUIPE_ID, current);
     });
     return progressByTeam;

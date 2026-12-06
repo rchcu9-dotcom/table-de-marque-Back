@@ -11,6 +11,11 @@ function makePrisma() {
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(1),
     planningMatchSlot: { upsert: jest.fn().mockResolvedValue({}) },
+    planningMatchGroupe: {
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      createMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
+    formatGroupe: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const prisma = {
     $transaction: jest.fn(async (cb: (t: typeof tx) => Promise<void>) =>

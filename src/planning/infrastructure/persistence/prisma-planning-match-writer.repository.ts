@@ -140,8 +140,59 @@ export class PrismaPlanningMatchWriter implements PlanningMatchWriter {
           where: { numMatch: surfacage.numMatch },
         });
       }
+
+      await this.ecrireRattachements(tx, matches, editionId);
     });
     return count;
+  }
+
+  /**
+   * Rattachement match ↔ groupe (ADR-008, spec tournoi-5v5-selon-formule-sportive) :
+   * remplacé en entier pour l'édition, dans la transaction de confirmation.
+   * `phase_id` est relu dans `format_groupes` ; un groupe introuvable est ignoré.
+   * Volontairement non tolérant à l'absence de la table : la confirmation échoue.
+   */
+  private async ecrireRattachements(
+    tx: Parameters<Parameters<PlanningPrismaService['$transaction']>[0]>[0],
+    matches: MatchGenere[],
+    editionId: number,
+  ): Promise<void> {
+    await tx.planningMatchGroupe.deleteMany({ where: { editionId } });
+    const groupeIds = [
+      ...new Set(
+        matches.map((m) => m.groupeId).filter((id): id is number => id != null),
+      ),
+    ];
+    if (groupeIds.length === 0) return;
+    const groupes = await tx.formatGroupe.findMany({
+      where: { id: { in: groupeIds } },
+      select: { id: true, phaseId: true },
+    });
+    const phaseParGroupe = new Map(groupes.map((g) => [g.id, g.phaseId]));
+    const vus = new Set<number>();
+    const data: {
+      editionId: number;
+      numMatch: number;
+      groupeId: number;
+      phaseId: number;
+      codePoule: string | null;
+    }[] = [];
+    for (const m of matches) {
+      if (m.groupeId == null || vus.has(m.numMatch)) continue;
+      const phaseId = phaseParGroupe.get(m.groupeId);
+      if (phaseId == null) continue;
+      vus.add(m.numMatch);
+      data.push({
+        editionId,
+        numMatch: m.numMatch,
+        groupeId: m.groupeId,
+        phaseId,
+        codePoule: m.poule ? m.poule.slice(0, 4) : null,
+      });
+    }
+    if (data.length > 0) {
+      await tx.planningMatchGroupe.createMany({ data });
+    }
   }
 
   private async creerSlotSiPlaceholder(

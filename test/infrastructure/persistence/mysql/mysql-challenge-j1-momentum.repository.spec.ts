@@ -103,4 +103,40 @@ describe('MySqlChallengeJ1MomentumRepository', () => {
     expect(entry.slotEnd.getTime() - entry.slotStart.getTime()).toBe(40 * 60 * 1000);
     expect(entry.status).toBe('planned');
   });
+
+  it('applies the shared atelier-saisi rule: blank 2027 rows stay planned, goalies count when complete', async () => {
+    jest.setSystemTime(new Date('2027-05-15T08:10:00Z'));
+    const equipes: TaEquipeRow[] = [
+      { ID: 1, EQUIPE: 'Vierge', CHALLENGE_SAMEDI_SQL: '2027-05-15 10:00:00' },
+      { ID: 2, EQUIPE: 'Complete', CHALLENGE_SAMEDI_SQL: '2027-05-15 10:00:00' },
+      { ID: 3, EQUIPE: 'Gardien partiel', CHALLENGE_SAMEDI_SQL: '2027-05-15 10:00:00' },
+    ];
+    const blank = {
+      TIME_VITESSE: 0,
+      TIME_SLALOM: 0,
+      TIR1: null,
+      TIR2: null,
+      TIR3: null,
+      GARDIEN_TIME_VITESSE: 0,
+      GARDIEN_TIME_ATELIER: 0,
+    };
+    const joueurRows = [
+      { EQUIPE_ID: 1, POSITION: 'A', ...blank },
+      { EQUIPE_ID: 1, POSITION: 'G', ...blank },
+      { EQUIPE_ID: 2, POSITION: 'D', ...blank, TIME_VITESSE: 7000, TIME_SLALOM: 20000, TIR1: 0 },
+      { EQUIPE_ID: 2, POSITION: 'G', ...blank, GARDIEN_TIME_VITESSE: 8000, GARDIEN_TIME_ATELIER: 30000 },
+      { EQUIPE_ID: 3, POSITION: 'G', ...blank, GARDIEN_TIME_VITESSE: 8000 },
+    ];
+    const prisma = {
+      $queryRaw: jest.fn().mockResolvedValueOnce(equipes).mockResolvedValueOnce(joueurRows),
+    } as unknown as PrismaService;
+
+    const result = await new MySqlChallengeJ1MomentumRepository(prisma).findJ1Momentum();
+    const byTeam = (name: string) => result.find((r) => r.teamName === name)!;
+
+    expect(byTeam('Vierge').status).toBe('planned');
+    expect(byTeam('Vierge').startedAt).toBeNull();
+    expect(byTeam('Complete').status).toBe('finished');
+    expect(byTeam('Gardien partiel').status).toBe('ongoing');
+  });
 });

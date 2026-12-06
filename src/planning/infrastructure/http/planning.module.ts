@@ -107,6 +107,12 @@ import { EtatClotureService } from '../../application/services/etat-cloture.serv
 import { PublierPlanningUseCase } from '../../application/use-cases/cloture/publier-planning.usecase';
 import { DepublierPlanningUseCase } from '../../application/use-cases/cloture/depublier-planning.usecase';
 import { LancerTournoiUseCase } from '../../application/use-cases/cloture/lancer-tournoi.usecase';
+import { TournoiPublicController } from './tournoi-public.controller';
+import { GetStructureTournoiUseCase } from '../../application/use-cases/tournoi-public/get-structure-tournoi.usecase';
+import { GetCreneauxActivitePublicsUseCase } from '../../application/use-cases/tournoi-public/get-creneaux-activite-publics.usecase';
+import { GetClassementsGroupesUseCase } from '../../application/use-cases/tournoi-public/get-classements-groupes.usecase';
+import { TOURNOI_PUBLIC_READER } from '../../domain/repositories/tournoi-public.reader';
+import { PrismaTournoiPublicReader } from '../persistence/prisma-tournoi-public.reader';
 
 @Module({
   imports: [
@@ -125,6 +131,8 @@ import { LancerTournoiUseCase } from '../../application/use-cases/cloture/lancer
     SaisonTaController,
     // Check-list de clôture, publication du planning, lancement (spec cloture-2).
     ClotureController,
+    // Structure publique du tournoi et créneaux d'activité publics (spec planning challenges/repas).
+    TournoiPublicController,
   ],
   providers: [
     { provide: PlanningPrismaService, useExisting: PrismaService },
@@ -235,6 +243,10 @@ import { LancerTournoiUseCase } from '../../application/use-cases/cloture/lancer
     PublierPlanningUseCase,
     DepublierPlanningUseCase,
     LancerTournoiUseCase,
+    { provide: TOURNOI_PUBLIC_READER, useClass: PrismaTournoiPublicReader },
+    GetStructureTournoiUseCase,
+    GetCreneauxActivitePublicsUseCase,
+    GetClassementsGroupesUseCase,
   ],
   // Exportés pour TableDeMarqueValidationModule (validation / réouverture d'un résultat,
   // spec tdm-validation-resultat-et-impact, ADR-007) : résolution et dé-résolution des places.

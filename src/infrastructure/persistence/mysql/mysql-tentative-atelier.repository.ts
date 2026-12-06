@@ -1,6 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { TentativeAtelier } from '@/domain/challenge/entities/tentative-atelier.entity';
 import { TentativeAtelierRepository } from '@/domain/challenge/repositories/tentative-atelier.repository';
+import {
+  ATELIER_ID,
+  atelierSaisi,
+  estGardien,
+  PerfsChallengeTa,
+} from '@/domain/challenge/services/atelier-saisi';
 import { PrismaService } from './prisma.service';
 import { parseParisSqlDateTime } from './date-paris.utils';
 
@@ -12,21 +18,13 @@ function parseTempsMs(s: string | null | undefined): number {
   return h * 3_600_000 + m * 60_000 + sec * 1_000 + ms;
 }
 
-type TaJoueurRow = {
+type TaJoueurRow = PerfsChallengeTa & {
   ID: number;
   EQUIPE_ID: number;
-  POSITION: string;
-  TIME_VITESSE: number;
-  TIME_SLALOM: number;
-  NB_PORTES: number;
-  TIR1: number | null;
-  TIR2: number | null;
-  TIR3: number | null;
+  NB_PORTES: number | null;
   TEMPS_TOTAL: string | null;
-  GARDIEN_TIME_VITESSE: number;
-  GARDIEN_TIME_ATELIER: number;
   GARDIEN_NB_BUT: number | null;
-  GARDIEN_TIME_TOTAL: number;
+  GARDIEN_TIME_TOTAL: number | null;
 };
 
 type TaEquipeRow = {
@@ -77,13 +75,13 @@ export class MySqlTentativeAtelierRepository extends TentativeAtelierRepository 
     joueurs.forEach((row) => {
       const baseDate = challengeByEquipe.get(row.EQUIPE_ID) ?? new Date();
 
-      if (row.POSITION === 'G') {
+      if (estGardien(row)) {
         const gardienVitesse = row.GARDIEN_TIME_VITESSE ?? 0;
         const gardienAtelier = row.GARDIEN_TIME_ATELIER ?? 0;
         const gardienNbBut = row.GARDIEN_NB_BUT ?? 0;
         const gardienTempsTotal = row.GARDIEN_TIME_TOTAL ?? 0;
 
-        if (gardienVitesse > 0) {
+        if (atelierSaisi(row, 'gardien_vitesse')) {
           attempts.push(
             new TentativeAtelier(
               `${row.ID}-gardien-vitesse`,
@@ -95,7 +93,7 @@ export class MySqlTentativeAtelierRepository extends TentativeAtelierRepository 
             ),
           );
         }
-        if (gardienAtelier > 0) {
+        if (atelierSaisi(row, 'gardien_arret')) {
           attempts.push(
             new TentativeAtelier(
               `${row.ID}-gardien-arret`,
@@ -122,40 +120,47 @@ export class MySqlTentativeAtelierRepository extends TentativeAtelierRepository 
         const total = tirs.reduce((a, b) => a + b, 0);
 
         const tempsTotal = parseTempsMs(row.TEMPS_TOTAL);
-        attempts.push(
-          new TentativeAtelier(
-            `${row.ID}-vitesse`,
-            'atelier-vitesse',
-            String(row.ID),
-            'vitesse',
-            {
-              type: 'vitesse',
-              tempsMs: vitesse,
-              ...(tempsTotal > 0 ? { tempsTotal } : {}),
-            },
-            baseDate,
-          ),
-        );
-        attempts.push(
-          new TentativeAtelier(
-            `${row.ID}-tir`,
-            'atelier-tir',
-            String(row.ID),
-            'tir',
-            { type: 'tir', tirs, totalPoints: total },
-            baseDate,
-          ),
-        );
-        attempts.push(
-          new TentativeAtelier(
-            `${row.ID}-glisse`,
-            'atelier-glisse',
-            String(row.ID),
-            'glisse_crosse',
-            { type: 'glisse_crosse', tempsMs: slalom, penalites },
-            baseDate,
-          ),
-        );
+        // Une tentative n'existe que si l'atelier a été saisi : non saisi ≠ 0.
+        if (atelierSaisi(row, 'vitesse')) {
+          attempts.push(
+            new TentativeAtelier(
+              `${row.ID}-vitesse`,
+              ATELIER_ID.vitesse,
+              String(row.ID),
+              'vitesse',
+              {
+                type: 'vitesse',
+                tempsMs: vitesse,
+                ...(tempsTotal > 0 ? { tempsTotal } : {}),
+              },
+              baseDate,
+            ),
+          );
+        }
+        if (atelierSaisi(row, 'tir')) {
+          attempts.push(
+            new TentativeAtelier(
+              `${row.ID}-tir`,
+              ATELIER_ID.tir,
+              String(row.ID),
+              'tir',
+              { type: 'tir', tirs, totalPoints: total },
+              baseDate,
+            ),
+          );
+        }
+        if (atelierSaisi(row, 'glisse')) {
+          attempts.push(
+            new TentativeAtelier(
+              `${row.ID}-glisse`,
+              ATELIER_ID.glisse,
+              String(row.ID),
+              'glisse_crosse',
+              { type: 'glisse_crosse', tempsMs: slalom, penalites },
+              baseDate,
+            ),
+          );
+        }
       }
     });
 

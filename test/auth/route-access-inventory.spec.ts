@@ -60,6 +60,9 @@ const PUBLIC_ROUTES = [
   'GET /table-de-marque/matches/:numMatch/effectifs',
   'GET /table-de-marque/matches/:numMatch/live',
   'GET /tournoi/5v5/j3/carres',
+  'GET /tournoi/classements-groupes',
+  'GET /tournoi/creneaux-activite',
+  'GET /tournoi/structure',
 ];
 
 const PUBLIC_WRITES = ['POST /auth/dev-login'];

@@ -12,7 +12,7 @@ import {
   ClassementPouleEngine,
   ResultatMatchPoule,
 } from '@/domain/equipe/services/classement-poule.engine';
-import { MatchLiveEtat } from '@/table-de-marque/domain/enums/match-live-etat.enum';
+import { scoreRetenuPourClassement } from '@/domain/equipe/services/score-classement';
 import { PrismaService } from './prisma.service';
 import {
   MatchEnrichmentService,
@@ -67,7 +67,9 @@ export class ClassementInterneEquipeRepository implements EquipeRepository {
     private readonly legacy: EquipeRepository,
   ) {}
 
-  async findClassementByPoule(code: PouleCode): Promise<PouleClassement | null> {
+  async findClassementByPoule(
+    code: PouleCode,
+  ): Promise<PouleClassement | null> {
     const uiCode = toUiPouleCode(String(code)) ?? String(code);
     const contexte = await this.buildContexte();
     const groupe = contexte.groupesParPoule.get(uiCode);
@@ -77,7 +79,9 @@ export class ClassementInterneEquipeRepository implements EquipeRepository {
     return this.buildPouleClassement(uiCode, groupe, contexte);
   }
 
-  async findClassementByTeamName(teamName: string): Promise<PouleClassement | null> {
+  async findClassementByTeamName(
+    teamName: string,
+  ): Promise<PouleClassement | null> {
     const contexte = await this.buildContexte();
     const target = normalizeKey(teamName);
     for (const [pouleCode, groupe] of contexte.groupesParPoule.entries()) {
@@ -136,7 +140,12 @@ export class ClassementInterneEquipeRepository implements EquipeRepository {
     const equipeById = new Map<number, TaEquipeRow>(
       equipeRows.map((r) => [
         r.ID,
-        { ID: r.ID, EQUIPE: r.EQUIPE, IMAGE: r.IMAGE, CHALLENGE_SAMEDI_SQL: null },
+        {
+          ID: r.ID,
+          EQUIPE: r.EQUIPE,
+          IMAGE: r.IMAGE,
+          CHALLENGE_SAMEDI_SQL: null,
+        },
       ]),
     );
 
@@ -220,7 +229,9 @@ export class ClassementInterneEquipeRepository implements EquipeRepository {
         WHERE SURFACAGE = 0
         ORDER BY DATEHEURE ASC, NUM_MATCH ASC
       `,
-      this.prisma.$queryRaw<{ ID: number; EQUIPE: string; IMAGE: string | null }[]>`
+      this.prisma.$queryRaw<
+        { ID: number; EQUIPE: string; IMAGE: string | null }[]
+      >`
         SELECT ID, EQUIPE, IMAGE FROM ta_equipes
       `,
       this.prisma.inscEdition.findFirst({
@@ -233,7 +244,12 @@ export class ClassementInterneEquipeRepository implements EquipeRepository {
       // PersistenceModule, donc injecter ce token ici créerait un cycle de
       // modules Nest (cf. §Arch, même raisonnement que pour InscEdition).
       this.prisma.matchLive.findMany({
-        select: { numMatch: true, etat: true, score1Cache: true, score2Cache: true },
+        select: {
+          numMatch: true,
+          etat: true,
+          score1Cache: true,
+          score2Cache: true,
+        },
       }),
     ]);
 
@@ -250,18 +266,15 @@ export class ClassementInterneEquipeRepository implements EquipeRepository {
   ): { scoreA: number; scoreB: number } | null {
     // Spec tdm-validation-resultat-et-impact §2.2/§3 : classement (et donc complétude
     // d'une poule, résolution des places) calculé sur les seuls résultats VALIDÉS.
-    // Une ligne match_live non VALIDE (en cours, terminé non validé, rouvert) ne compte
-    // pas, même si TA_MATCHS.ETAT vaut encore 'x'.
-    if (live) {
-      return live.etat === MatchLiveEtat.VALIDE
-        ? { scoreA: live.score1Cache, scoreB: live.score2Cache }
-        : null;
-    }
-    // Données héritées, sans ligne match_live : TA_MATCHS fait foi.
-    if (this.enrichment.mapStatus(row.ETAT) === 'finished') {
-      return { scoreA: row.SCORE1 ?? 0, scoreB: row.SCORE2 ?? 0 };
-    }
-    return null;
+    // Règle partagée avec les classements de groupe (spec tournoi-5v5-selon-formule-sportive, A5).
+    return scoreRetenuPourClassement(
+      {
+        termine: this.enrichment.mapStatus(row.ETAT) === 'finished',
+        score1: row.SCORE1 ?? null,
+        score2: row.SCORE2 ?? null,
+      },
+      live,
+    );
   }
 
   private async buildPouleClassement(
@@ -276,8 +289,7 @@ export class ClassementInterneEquipeRepository implements EquipeRepository {
       contexte.reglesTieBreak,
     );
 
-    const legacyByName =
-      legacyByNameParam ?? (await this.buildLegacyByName());
+    const legacyByName = legacyByNameParam ?? (await this.buildLegacyByName());
 
     const uiCode = toUiPouleCode(pouleCode) ?? pouleCode;
     const pouleName = pouleDisplayName(uiCode) ?? uiCode;

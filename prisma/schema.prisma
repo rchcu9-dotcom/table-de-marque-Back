@@ -230,6 +230,7 @@ model InscEdition {
   creneauxActivite        CreneauActivite[]
   planningConfirmations   PlanningConfirmation[]
   planningMatchSlots      PlanningMatchSlot[]
+  planningMatchGroupes    PlanningMatchGroupe[]
   formatPhases            FormatPhase[]
   formatMeta              FormatMeta?
   anneesAge               InscEditionAnneeAge[]
@@ -587,6 +588,24 @@ model PlanningMatchSlot {
 
   @@unique([numMatch, cote])
   @@map("planning_match_slots")
+}
+
+// Rattachement d'un match confirmé à son groupe du format de compétition (ADR-008,
+// spec tournoi-5v5-selon-formule-sportive). Écrit par PrismaPlanningMatchWriter.ecrireMatchs
+// dans la transaction de confirmation. Pas de FK vers format_groupes/format_phases.
+model PlanningMatchGroupe {
+  id        Int         @id @default(autoincrement())
+  editionId Int         @map("edition_id")
+  numMatch  Int         @map("num_match")
+  groupeId  Int         @map("groupe_id")
+  phaseId   Int         @map("phase_id")
+  codePoule String?     @map("code_poule") @db.VarChar(4)
+  createdAt DateTime    @default(now()) @map("created_at")
+  edition   InscEdition @relation(fields: [editionId], references: [id], onDelete: Cascade)
+
+  @@unique([editionId, numMatch])
+  @@index([groupeId])
+  @@map("planning_match_groupes")
 }
 
 // Bascule de saison des tables legacy TA_* (planning-confirmation-garde-fou-changement-saison,

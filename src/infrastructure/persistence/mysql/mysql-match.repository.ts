@@ -15,6 +15,12 @@ import {
   TaEquipeRow,
   TaJoueurChallengeRow,
 } from './match-enrichment.service';
+import {
+  indexerRattachements,
+  Rattachement,
+  RattachementRow,
+} from './rattachement-groupe.mapping';
+import { lireSiTablePresente } from './table-absente';
 
 @Injectable()
 export class MySqlMatchRepository implements MatchRepository {
@@ -39,8 +45,9 @@ export class MySqlMatchRepository implements MatchRepository {
   }
 
   async findAll(): Promise<Match[]> {
-    const [matchRows, equipeRows, joueurRows] = await Promise.all([
-      this.prisma.$queryRaw<TaMatchRow[]>`
+    const [matchRows, equipeRows, joueurRows, rattachements] =
+      await Promise.all([
+        this.prisma.$queryRaw<TaMatchRow[]>`
         SELECT NUM_MATCH, MATCH_CASE, EQUIPE1, EQUIPE2, EQUIPE_ID1, EQUIPE_ID2,
                SCORE1, SCORE2, ECART, ETAT,
                DATE_FORMAT(DATEHEURE, '%Y-%m-%d %H:%i:%s') AS DATEHEURE_SQL,
@@ -48,18 +55,20 @@ export class MySqlMatchRepository implements MatchRepository {
         FROM TA_MATCHS
         ORDER BY DATEHEURE ASC, NUM_MATCH ASC
       `,
-      this.prisma.$queryRaw<TaEquipeRow[]>`
+        this.prisma.$queryRaw<TaEquipeRow[]>`
         SELECT e.ID, e.EQUIPE, e.IMAGE,
                DATE_FORMAT(MIN(c.CHALLENGE_SAMEDI), '%Y-%m-%d %H:%i:%s') AS CHALLENGE_SAMEDI_SQL
         FROM ta_equipes e
         LEFT JOIN ta_classement c ON c.EQUIPE_ID = e.ID
         GROUP BY e.ID, e.EQUIPE, e.IMAGE
       `,
-      this.prisma.$queryRaw<TaJoueurChallengeRow[]>`
-        SELECT ID, EQUIPE_ID, TIME_VITESSE, TIME_SLALOM, TIR1, TIR2, TIR3
+        this.prisma.$queryRaw<TaJoueurChallengeRow[]>`
+        SELECT ID, EQUIPE_ID, POSITION, TIME_VITESSE, TIME_SLALOM, TIR1, TIR2, TIR3,
+               GARDIEN_TIME_VITESSE, GARDIEN_TIME_ATELIER
         FROM ta_joueurs
       `,
-    ]);
+        this.lireRattachements(),
+      ]);
 
     const equipeById = new Map<number, TaEquipeRow>();
     const equipeByName = new Map<string, TaEquipeRow>();
@@ -100,9 +109,17 @@ export class MySqlMatchRepository implements MatchRepository {
         dbLikePouleCode = this.enrichment.inferJ3PouleCode(row);
       }
 
-      const pouleCode = toUiPouleCode(dbLikePouleCode);
-      const pouleName = pouleDisplayName(pouleCode);
-      const phase = this.enrichment.resolvePhase(jour as JourKey | null, pouleCode);
+      // A6 : un match rattaché à un groupe du graphe prend son code, son nom et sa phase.
+      const rattachement = rattachements.get(row.NUM_MATCH) ?? null;
+      const pouleCode = rattachement
+        ? rattachement.codePoule
+        : toUiPouleCode(dbLikePouleCode);
+      const pouleName = rattachement
+        ? rattachement.groupeNom
+        : pouleDisplayName(pouleCode);
+      const phase = rattachement
+        ? rattachement.phase
+        : this.enrichment.resolvePhase(jour as JourKey | null, pouleCode);
 
       return new Match(
         String(row.NUM_MATCH),
@@ -112,8 +129,14 @@ export class MySqlMatchRepository implements MatchRepository {
         status,
         scoreA,
         scoreB,
-        buildTeamLogoUrl((row.EQUIPE_ID1 ? equipeById.get(row.EQUIPE_ID1)?.EQUIPE : null) ?? row.EQUIPE1),
-        buildTeamLogoUrl((row.EQUIPE_ID2 ? equipeById.get(row.EQUIPE_ID2)?.EQUIPE : null) ?? row.EQUIPE2),
+        buildTeamLogoUrl(
+          (row.EQUIPE_ID1 ? equipeById.get(row.EQUIPE_ID1)?.EQUIPE : null) ??
+            row.EQUIPE1,
+        ),
+        buildTeamLogoUrl(
+          (row.EQUIPE_ID2 ? equipeById.get(row.EQUIPE_ID2)?.EQUIPE : null) ??
+            row.EQUIPE2,
+        ),
         pouleCode,
         pouleName,
         competitionType,
@@ -121,6 +144,10 @@ export class MySqlMatchRepository implements MatchRepository {
         phase,
         jour,
         row.ECART ?? null,
+        rattachement?.groupeId ?? null,
+        rattachement?.groupeNom ?? null,
+        rattachement?.phaseId ?? null,
+        rattachement?.phaseNom ?? null,
       );
     });
 
@@ -132,6 +159,35 @@ export class MySqlMatchRepository implements MatchRepository {
     );
     const all = [...enriched, ...challengeMatches];
     return all.sort((a, b) => a.date.getTime() - b.date.getTime());
+  }
+
+  /**
+   * ADR-008 : rattachements de l'édition de la dernière confirmation (celle qui a
+   * écrit TA_MATCHS). Jointure interne sur le graphe : un groupe supprimé depuis
+   * est ignoré. Table absente (prod pas encore migrée) ⇒ aucun rattachement.
+   */
+  private lireRattachements(): Promise<Map<number, Rattachement>> {
+    return lireSiTablePresente(
+      'planning_match_groupes',
+      async () =>
+        indexerRattachements(
+          await this.prisma.$queryRaw<RattachementRow[]>`
+            SELECT pmg.num_match, pmg.groupe_id, pmg.phase_id, pmg.code_poule,
+                   g.nom AS groupe_nom, p.nom AS phase_nom, p.ordre AS phase_ordre,
+                   (SELECT MAX(p2.ordre) FROM format_phases p2
+                     WHERE p2.edition_id = pmg.edition_id) AS phase_ordre_max
+            FROM planning_match_groupes pmg
+            JOIN format_groupes g ON g.id = pmg.groupe_id
+            JOIN format_phases p ON p.id = pmg.phase_id
+            WHERE pmg.edition_id = (
+              SELECT pc.edition_id FROM planning_confirmations pc
+              ORDER BY pc.confirmed_at DESC, pc.id DESC
+              LIMIT 1
+            )
+          `,
+        ),
+      new Map<number, Rattachement>(),
+    );
   }
 
   async findById(id: string): Promise<Match | null> {

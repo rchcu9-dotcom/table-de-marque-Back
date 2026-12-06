@@ -6,6 +6,9 @@ export type CacheKey =
   | 'meals'
   | 'planning'
   | 'presentation'
-  | 'bootstrap';
+  | 'bootstrap'
+  // Structure publique du tournoi et créneaux d'activité publics (spec planning challenges/repas, D9).
+  | 'structure'
+  | 'creneaux-activite';
 
 export type CacheEntry<T> = { data: T; updatedAt: number };

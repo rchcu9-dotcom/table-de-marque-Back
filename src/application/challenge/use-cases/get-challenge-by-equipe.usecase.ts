@@ -13,6 +13,11 @@ import {
 } from '@/domain/joueur/repositories/joueur.repository';
 import { AtelierType } from '@/domain/challenge/entities/atelier.entity';
 import { TentativeMetrics } from '@/domain/challenge/entities/tentative-atelier.entity';
+import {
+  ATELIER_ID,
+  ATELIERS_CHAMP,
+  ATELIERS_GARDIEN,
+} from '@/domain/challenge/services/atelier-saisi';
 
 type AttemptView = {
   joueurId: string;
@@ -25,12 +30,20 @@ type AttemptView = {
   attemptDate: Date;
 };
 
+/** Un joueur de l'équipe qui n'a pas (encore) de résultat sur un atelier J1 de son poste. */
+export type NonSaisiView = {
+  joueurId: string;
+  joueurName: string;
+  atelierId: string;
+};
+
 type ChallengeEquipeResponse = {
   equipeId: string;
   equipeName: string | null;
   jour1: AttemptView[];
   jour3: AttemptView[];
   autres: AttemptView[];
+  nonSaisis: NonSaisiView[];
 };
 
 @Injectable()
@@ -58,6 +71,7 @@ export class GetChallengeByEquipeUseCase {
       jour1: [],
       jour3: [],
       autres: [],
+      nonSaisis: [],
     };
 
     const jour1Map = new Map<string, AttemptView>();
@@ -118,6 +132,26 @@ export class GetChallengeByEquipeUseCase {
     grouped.jour1 = Array.from(jour1Map.values());
     grouped.jour3 = Array.from(jour3Map.values());
     grouped.autres = Array.from(autresMap.values());
+
+    // Joueurs × ateliers J1 de leur poste sans tentative : affichés « Non saisi »
+    // côté front, jamais classés (une tentative n'existe que si l'atelier a été saisi).
+    const saisis = new Set(
+      tentatives.map((t) => `${t.joueurId}|${t.atelierId}`),
+    );
+    for (const joueur of joueurs) {
+      const ateliersPoste =
+        joueur.poste === 'Gar' ? ATELIERS_GARDIEN : ATELIERS_CHAMP;
+      for (const atelierJ1 of ateliersPoste) {
+        const atelierId = ATELIER_ID[atelierJ1];
+        if (!atelierMap.has(atelierId)) continue;
+        if (saisis.has(`${joueur.id}|${atelierId}`)) continue;
+        grouped.nonSaisis.push({
+          joueurId: joueur.id,
+          joueurName: joueur.nom,
+          atelierId,
+        });
+      }
+    }
 
     return grouped;
   }
