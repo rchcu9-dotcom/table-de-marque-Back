@@ -23,6 +23,7 @@ import {
   phasesLegacy,
 } from './legacy-structure-2026';
 import { EntreeNature, naturesGroupes } from './nature-groupes';
+import { matchsParEquipe } from './matchs-par-equipe';
 
 /**
  * Structure publique du tournoi (spec dans-le-planning-on-ne-voit-pas-les-
@@ -82,6 +83,12 @@ export type EntreeStructure = {
   graphe: EntreeGraphe | null;
   /** Codes de poule lus dans planning_match_groupes (ADR-008), vide sans rattachement. */
   codesParGroupe: Map<number, string>;
+  /**
+   * Nombre de matchs rattachés à chaque groupe (planning_match_groupes), pour
+   * les matchs garantis par équipe (spec ux-infos-coherence-avec-formule, D1).
+   * Absent ou vide : décompte théorique depuis la formule du groupe.
+   */
+  matchsParGroupe?: Map<number, number>;
   /** Rempli seulement si le repli legacy s'applique (Arch D4). */
   legacy: LegacyEntree | null;
 };
@@ -236,6 +243,7 @@ export function construireStructure(e: EntreeStructure): StructureTournoi {
       competitions: [],
       activites: [],
       phases: [],
+      matchsParEquipe: null,
     };
   }
   const activites = e.legacy
@@ -253,5 +261,13 @@ export function construireStructure(e: EntreeStructure): StructureTournoi {
     competitions: competitions(e, jours),
     activites,
     phases,
+    matchsParEquipe: e.graphe
+      ? matchsParEquipe({
+          phases: e.graphe.phases,
+          groupes: e.graphe.groupes,
+          liens: e.graphe.liens,
+          matchsParGroupe: e.matchsParGroupe ?? new Map<number, number>(),
+        })
+      : null,
   };
 }

@@ -68,49 +68,58 @@ export class PrismaTournoiPublicReader extends TournoiPublicReader {
   async lireStructure(
     editionId: number,
   ): Promise<Omit<EntreeStructure, 'edition'>> {
-    const [jours, matchs, activites, creneauxAffectes, phases, liens, codes] =
-      await Promise.all([
-        this.lireJours(editionId),
-        this.lireMatchs(),
-        this.prisma.activiteCatalogue.findMany({
-          where: { editionId },
-          select: { id: true, label: true, dureeParEquipeMin: true },
-        }),
-        this.prisma.creneauActivite.findMany({
-          where: { editionId, ...AFFECTE },
-          select: { activiteId: true, date: true },
-        }),
-        this.prisma.formatPhase.findMany({
-          where: { editionId },
-          select: {
-            id: true,
-            nom: true,
-            ordre: true,
-            jours: { select: { editionJourId: true } },
-            groupes: {
-              select: {
-                id: true,
-                phaseId: true,
-                nom: true,
-                ordre: true,
-                formule: true,
-                _count: { select: { places: true } },
-              },
+    const [
+      jours,
+      matchs,
+      activites,
+      creneauxAffectes,
+      phases,
+      liens,
+      codes,
+      matchsParGroupe,
+    ] = await Promise.all([
+      this.lireJours(editionId),
+      this.lireMatchs(),
+      this.prisma.activiteCatalogue.findMany({
+        where: { editionId },
+        select: { id: true, label: true, dureeParEquipeMin: true },
+      }),
+      this.prisma.creneauActivite.findMany({
+        where: { editionId, ...AFFECTE },
+        select: { activiteId: true, date: true },
+      }),
+      this.prisma.formatPhase.findMany({
+        where: { editionId },
+        select: {
+          id: true,
+          nom: true,
+          ordre: true,
+          jours: { select: { editionJourId: true } },
+          groupes: {
+            select: {
+              id: true,
+              phaseId: true,
+              nom: true,
+              ordre: true,
+              formule: true,
+              _count: { select: { places: true } },
             },
           },
-        }),
-        this.prisma.formatLien.findMany({
-          where: { groupeSource: { phase: { editionId } } },
-          select: {
-            groupeSourceId: true,
-            rangSource: true,
-            etat: true,
-            groupeCibleId: true,
-          },
-          orderBy: { id: 'asc' },
-        }),
-        this.lireCodesParGroupe(editionId),
-      ]);
+        },
+      }),
+      this.prisma.formatLien.findMany({
+        where: { groupeSource: { phase: { editionId } } },
+        select: {
+          groupeSourceId: true,
+          rangSource: true,
+          etat: true,
+          groupeCibleId: true,
+        },
+        orderBy: { id: 'asc' },
+      }),
+      this.lireCodesParGroupe(editionId),
+      this.lireMatchsParGroupe(editionId),
+    ]);
     const graphe =
       phases.length > 0
         ? {
@@ -144,8 +153,28 @@ export class PrismaTournoiPublicReader extends TournoiPublicReader {
       creneauxAffectes,
       graphe,
       codesParGroupe: codes,
+      matchsParGroupe,
       legacy,
     };
+  }
+
+  /** Matchs générés par groupe (spec ux-infos-coherence-avec-formule, D1). */
+  private lireMatchsParGroupe(editionId: number): Promise<Map<number, number>> {
+    return lireSiTablePresente(
+      TABLE_RATTACHEMENT,
+      async () => {
+        // findMany + décompte en mémoire : quelques dizaines de lignes par édition.
+        const rows = await this.prisma.planningMatchGroupe.findMany({
+          where: { editionId },
+          select: { groupeId: true },
+        });
+        const out = new Map<number, number>();
+        for (const r of rows)
+          out.set(r.groupeId, (out.get(r.groupeId) ?? 0) + 1);
+        return out;
+      },
+      new Map<number, number>(),
+    );
   }
 
   /** ADR-008 : code de poule par groupe, depuis le rattachement de l'édition. */
@@ -231,39 +260,47 @@ export class PrismaTournoiPublicReader extends TournoiPublicReader {
   async lireCreneaux(
     editionId: number,
   ): Promise<DonneesCreneaux & { jours: EntreeJour[] }> {
-    const [jours, creneaux, activites, equipes, slots, nbPhases] =
-      await Promise.all([
-        this.lireJours(editionId),
-        this.prisma.creneauActivite.findMany({
-          where: { editionId, ...AFFECTE },
-          select: {
-            id: true,
-            activiteId: true,
-            date: true,
-            heureDebut: true,
-            dureeMin: true,
-            equipeId: true,
-            equipeLabel: true,
-          },
-        }),
-        this.prisma.activiteCatalogue.findMany({
-          where: { editionId },
-          select: { id: true, label: true },
-        }),
-        this.prisma.$queryRaw<EquipeRow[]>`
+    const [
+      jours,
+      creneaux,
+      activites,
+      equipes,
+      slots,
+      nbPhases,
+      matchsEnAttente,
+    ] = await Promise.all([
+      this.lireJours(editionId),
+      this.prisma.creneauActivite.findMany({
+        where: { editionId, ...AFFECTE },
+        select: {
+          id: true,
+          activiteId: true,
+          date: true,
+          heureDebut: true,
+          dureeMin: true,
+          equipeId: true,
+          equipeLabel: true,
+        },
+      }),
+      this.prisma.activiteCatalogue.findMany({
+        where: { editionId },
+        select: { id: true, label: true },
+      }),
+      this.prisma.$queryRaw<EquipeRow[]>`
           SELECT ID, EQUIPE FROM ta_equipes
         `,
-        this.prisma.planningMatchSlot.findMany({
-          where: { editionId, resolu: true, equipeIdResolu: { not: null } },
-          select: {
-            libellePlaceholder: true,
-            equipeIdResolu: true,
-            equipeNomResolu: true,
-          },
-          orderBy: { id: 'asc' },
-        }),
-        this.prisma.formatPhase.count({ where: { editionId } }),
-      ]);
+      this.prisma.planningMatchSlot.findMany({
+        where: { editionId, resolu: true, equipeIdResolu: { not: null } },
+        select: {
+          libellePlaceholder: true,
+          equipeIdResolu: true,
+          equipeNomResolu: true,
+        },
+        orderBy: { id: 'asc' },
+      }),
+      this.prisma.formatPhase.count({ where: { editionId } }),
+      this.lireMatchsEnAttente(editionId),
+    ]);
 
     const nomParEquipeId = new Map(
       equipes.map((e) => [Number(e.ID), (e.EQUIPE ?? '').trim()]),
@@ -298,7 +335,45 @@ export class PrismaTournoiPublicReader extends TournoiPublicReader {
       nomParEquipeId,
       resolutionParLibelle,
       legacy,
+      matchsEnAttente,
     };
+  }
+
+  /**
+   * Spec planning-repas-j2-conflits-phases-finales (R2) : plages des matchs
+   * (hors surfaçage) dont une équipe n'est pas encore déterminée (EQUIPE_ID
+   * nul, libellé placeholder). Durée majorante : `dureeMatchFinalMin` de
+   * l'édition (ces matchs sont ceux des phases après la poule).
+   */
+  private async lireMatchsEnAttente(
+    editionId: number,
+  ): Promise<{ debut: Date; fin: Date }[]> {
+    const [rows, edition] = await Promise.all([
+      this.prisma.$queryRaw<MatchRow[]>`
+        SELECT NUM_MATCH,
+               DATE_FORMAT(DATEHEURE, '%Y-%m-%d %H:%i:%s') AS DATEHEURE_SQL
+        FROM TA_MATCHS
+        WHERE COALESCE(SURFACAGE, 0) = 0 AND DATEHEURE IS NOT NULL
+          AND (EQUIPE_ID1 IS NULL OR EQUIPE_ID2 IS NULL)
+      `,
+      this.prisma.inscEdition.findUnique({
+        where: { id: editionId },
+        select: { dureeMatchFinalMin: true, dureeMatchPouleMin: true },
+      }),
+    ]);
+    const dureeMin = Math.max(
+      edition?.dureeMatchFinalMin ?? 0,
+      edition?.dureeMatchPouleMin ?? 0,
+    );
+    if (dureeMin <= 0) return [];
+    const out: { debut: Date; fin: Date }[] = [];
+    for (const r of rows) {
+      const debut = dateOuNull(r.DATEHEURE_SQL);
+      if (debut) {
+        out.push({ debut, fin: new Date(debut.getTime() + dureeMin * 60_000) });
+      }
+    }
+    return out;
   }
 
   private lireJours(editionId: number): Promise<EntreeJour[]> {

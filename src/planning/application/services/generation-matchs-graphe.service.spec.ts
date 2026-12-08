@@ -107,7 +107,10 @@ describe('GenerationMatchsGrapheService', () => {
     const groupe = new FormatGroupe(10, 1, 'Demi 1', 1, places);
     const graphe = new FormatGraphe(1, [phase1], [groupe], [], false, null);
 
-    const equipes = [makeEquipe('real:1', 'Aigles'), makeEquipe('real:2', 'Loups')];
+    const equipes = [
+      makeEquipe('real:1', 'Aigles'),
+      makeEquipe('real:2', 'Loups'),
+    ];
     const jour = makeJour({ numeroJour: 1 });
 
     const output = service.genere(
@@ -148,7 +151,10 @@ describe('GenerationMatchsGrapheService', () => {
       null,
     );
 
-    const equipes = [makeEquipe('real:1', 'Aigles'), makeEquipe('real:2', 'Loups')];
+    const equipes = [
+      makeEquipe('real:1', 'Aigles'),
+      makeEquipe('real:2', 'Loups'),
+    ];
     const jour = makeJour({ numeroJour: 1 });
 
     const output = service.genere(
@@ -160,6 +166,119 @@ describe('GenerationMatchsGrapheService', () => {
     expect(matchDemi.refPerdantProduit).toBe('placeholder:groupe-10-rang-2');
   });
 
+  // Spec ux-libelles-placeholders-groupes-statuts — R1 : plus de « Groupe » dans les libellés d'attente.
+  describe("libellés d'attente (R1)", () => {
+    it('rang qualifié : « 1er Poule A » (et non « 1er Groupe Poule A »)', () => {
+      const phase1 = new FormatPhase(1, 1, 'Brassage', 1, []);
+      const phase2 = new FormatPhase(2, 1, 'Finale', 2, []);
+      const placesPoule = [1, 2, 3].map(
+        (n) => new FormatPlace(n, 10, n, 'ALIAS', `Équipe ${n}`, null),
+      );
+      const graphe = new FormatGraphe(
+        1,
+        [phase1, phase2],
+        [
+          new FormatGroupe(10, 1, 'Poule A', 1, placesPoule),
+          new FormatGroupe(20, 2, 'Finale', 1, [
+            new FormatPlace(4, 20, 1, 'LIEE', null, 100),
+            new FormatPlace(5, 20, 2, 'LIEE', null, 101),
+          ]),
+        ],
+        [
+          new FormatLien(100, 10, 1, 'LIE', 20, 4),
+          new FormatLien(101, 10, 2, 'LIE', 20, 5),
+        ],
+        false,
+        null,
+      );
+      const output = service.genere(
+        baseInput({
+          graphe,
+          equipes: [1, 2, 3].map((n) => makeEquipe(`real:${n}`, `E${n}`)),
+          joursParPhase: new Map([
+            [1, [makeJour({ id: 1, numeroJour: 1 })]],
+            [
+              2,
+              [
+                makeJour({
+                  id: 2,
+                  numeroJour: 2,
+                  date: new Date('2027-05-23T00:00:00.000Z'),
+                  heureDebut: new Date('2027-05-23T09:00:00.000Z'),
+                  heureFin: new Date('2027-05-23T21:00:00.000Z'),
+                }),
+              ],
+            ],
+          ]),
+        }),
+      );
+
+      expect(output.qualifies.map((q) => q.nom)).toEqual([
+        '1er Poule A',
+        '2e Poule A',
+      ]);
+      const finale = output.matches.find((m) => m.groupeId === 20)!;
+      expect([finale.equipe1Nom, finale.equipe2Nom].sort()).toEqual([
+        '1er Poule A',
+        '2e Poule A',
+      ]);
+      for (const m of output.matches) {
+        expect(`${m.equipe1Nom} ${m.equipe2Nom}`).not.toMatch(/Groupe/);
+      }
+    });
+
+    it('vainqueur / perdant : « Vainqueur Demi 1 », « Perdant Demi 2 »', () => {
+      const phase1 = new FormatPhase(1, 1, 'Demi-finales', 1, []);
+      const phase2 = new FormatPhase(2, 1, 'Finales', 2, []);
+      const demi = (id: number, nom: string, p: number) =>
+        new FormatGroupe(id, 1, nom, id, [
+          new FormatPlace(p, id, 1, 'ALIAS', `A${p}`, null),
+          new FormatPlace(p + 1, id, 2, 'ALIAS', `B${p}`, null),
+        ]);
+      const graphe = new FormatGraphe(
+        1,
+        [phase1, phase2],
+        [
+          demi(10, 'Demi 1', 1),
+          demi(11, 'Demi 2', 3),
+          new FormatGroupe(20, 2, 'Finale', 1, [
+            new FormatPlace(5, 20, 1, 'LIEE', null, 200),
+            new FormatPlace(6, 20, 2, 'LIEE', null, 201),
+          ]),
+          new FormatGroupe(21, 2, 'Petite finale', 2, [
+            new FormatPlace(7, 21, 1, 'LIEE', null, 202),
+            new FormatPlace(8, 21, 2, 'LIEE', null, 203),
+          ]),
+        ],
+        [
+          new FormatLien(200, 10, 1, 'LIE', 20, 5),
+          new FormatLien(201, 11, 1, 'LIE', 20, 6),
+          new FormatLien(202, 10, 2, 'LIE', 21, 7),
+          new FormatLien(203, 11, 2, 'LIE', 21, 8),
+        ],
+        false,
+        null,
+      );
+      const output = service.genere(
+        baseInput({
+          graphe,
+          equipes: [1, 2, 3, 4].map((n) => makeEquipe(`real:${n}`, `E${n}`)),
+          joursParPhase: new Map([
+            [1, [makeJour({ numeroJour: 1 })]],
+            [2, [makeJour({ numeroJour: 1 })]],
+          ]),
+        }),
+      );
+
+      const noms = (groupeId: number) => {
+        const m = output.matches.find((x) => x.groupeId === groupeId)!;
+        return [m.equipe1Nom, m.equipe2Nom].sort();
+      };
+      expect(noms(20)).toEqual(['Vainqueur Demi 1', 'Vainqueur Demi 2']);
+      expect(noms(21)).toEqual(['Perdant Demi 1', 'Perdant Demi 2']);
+    });
+  });
+
   it('déduit la mécanique CHAMPIONNAT pour un groupe à 4 places (pas de bracket imbriqué)', () => {
     const phase1 = new FormatPhase(1, 1, 'Poule', 1, []);
     const places = [1, 2, 3, 4].map(
@@ -168,7 +287,9 @@ describe('GenerationMatchsGrapheService', () => {
     const groupe = new FormatGroupe(10, 1, 'Poule A', 1, places);
     const graphe = new FormatGraphe(1, [phase1], [groupe], [], false, null);
 
-    const equipes = [1, 2, 3, 4].map((n) => makeEquipe(`real:${n}`, `Équipe ${n}`));
+    const equipes = [1, 2, 3, 4].map((n) =>
+      makeEquipe(`real:${n}`, `Équipe ${n}`),
+    );
     const jour = makeJour({ numeroJour: 1 });
 
     const output = service.genere(
@@ -194,7 +315,9 @@ describe('GenerationMatchsGrapheService', () => {
     );
     const graphe = new FormatGraphe(1, [phase1], [groupe], [], false, null);
 
-    const equipes = [1, 2, 3].map((n) => makeEquipe(`real:${n}`, `Équipe ${n}`));
+    const equipes = [1, 2, 3].map((n) =>
+      makeEquipe(`real:${n}`, `Équipe ${n}`),
+    );
     const jour = makeJour({ numeroJour: 1 });
 
     expect(() =>

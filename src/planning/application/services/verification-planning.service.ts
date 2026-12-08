@@ -16,13 +16,20 @@ import {
   ViolationBrute,
   construireViolation,
   hhmm,
+  idViolation,
   jourDePaire,
+  libelleActivite,
   libelleElement,
   messageChevauchement,
+  messageConflitPossible,
   messageDelai,
   trierViolations,
   versElementPlanning,
 } from './violations-libelles';
+import {
+  conflitsPossibles,
+  groupesAtteignablesDepuisMatchs,
+} from './conflits-possibles';
 
 /**
  * Violations collectées avant tri, dédoublonnées par id (spec
@@ -62,6 +69,12 @@ export type VerificationInput = {
    * (id → nom), pour nommer le groupe source dans les dépendances.
    */
   nomsGroupes?: Map<number, string>;
+  /**
+   * Spec planning-repas-j2-conflits-phases-finales (R1), facultatif : groupes qu'une
+   * équipe d'un groupe peut rejoindre selon son classement (fermeture transitive du
+   * format). Absent : déduit des refs `placeholder:groupe-…` des matchs (simulation).
+   */
+  groupesAtteignables?: Map<number, Set<number>>;
 };
 
 /**
@@ -110,6 +123,7 @@ export class VerificationPlanningService {
     this.verifierParEquipe(input, noms, violations);
     this.verifierPatinoires(input, violations);
     this.verifierDependances(input, noms, violations);
+    this.verifierConflitsPossibles(input, noms, violations);
 
     // Équipes fictives (bloquant par défaut pour la confirmation, cf. §7).
     const nbFictives = input.equipes.filter((e) => e.fictive).length;
@@ -478,6 +492,63 @@ export class VerificationPlanningService {
           );
         }
       }
+    }
+  }
+
+  /**
+   * Spec planning-repas-j2-conflits-phases-finales (R1) : créneau d'une équipe connue
+   * qu'un match encore à placeholder peut chevaucher selon son classement. Avertissement
+   * non bloquant, une violation par créneau, sans suggestion de correction.
+   */
+  private verifierConflitsPossibles(
+    input: VerificationInput,
+    noms: ResolveurNoms,
+    violations: Collecte,
+  ): void {
+    const atteignables =
+      input.groupesAtteignables ??
+      groupesAtteignablesDepuisMatchs(input.matches);
+    for (const c of conflitsPossibles(
+      input.matches,
+      input.activites,
+      atteignables,
+    )) {
+      const a = c.activite;
+      const elementActivite: ElementPlanning = {
+        kind: 'activite',
+        activiteId: a.activiteId,
+        label: a.activiteLabel,
+        creneauId: a.creneauId,
+        equipeRef: a.equipeRef,
+        debut: a.debut,
+        fin: a.fin,
+      };
+      const equipe = { ref: a.equipeRef, nom: noms.equipe(a.equipeRef) };
+      const jour = c.matchs[0]?.jour ?? null;
+      ajouter(
+        violations,
+        {
+          ...construireViolation({
+            type: 'CONFLIT_POSSIBLE',
+            jour,
+            equipe,
+            elements: [elementActivite, ...c.matchs.map(elementMatch)],
+            constateMin: c.recouvrementMaxMin,
+            message: messageConflitPossible({
+              equipe: equipe.nom,
+              jour,
+              activite: `${libelleActivite(a.activiteLabel, a.activiteId)} (${hhmm(a.debut)}–${hhmm(a.fin)})`,
+              matchs: c.matchs.map((m) => ({
+                numMatch: m.numMatch,
+                debut: m.dateHeure,
+              })),
+            }),
+          }),
+          // Stable par créneau (S5), même si la liste des matchs touchés évolue.
+          id: idViolation('CONFLIT_POSSIBLE', a.equipeRef, [elementActivite]),
+        },
+        a.debut.getTime(),
+      );
     }
   }
 }

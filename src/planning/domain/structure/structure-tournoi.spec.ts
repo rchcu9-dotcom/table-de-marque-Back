@@ -312,6 +312,7 @@ describe('construireStructure — publication (D3, CA11)', () => {
         competitions: [],
         activites: [],
         phases: [],
+        matchsParEquipe: null,
       });
       expect(s.jours).toHaveLength(2);
     },
@@ -329,6 +330,38 @@ describe('construireStructure — publication (D3, CA11)', () => {
     });
     expect(s.planningPublie).toBe(true);
     expect(s.phases).toHaveLength(2);
+  });
+});
+
+describe('construireStructure — matchs par équipe (ux-infos-coherence-avec-formule, D1)', () => {
+  it('graphe CA1 sans matchs générés : poule de 3 (2 matchs), puis demi et finale pour le 1er → 2 à 4', () => {
+    expect(construireStructure(entree()).matchsParEquipe).toEqual({
+      min: 2,
+      max: 4,
+    });
+  });
+
+  it('matchs générés : décompte réel des groupes (planning_match_groupes)', () => {
+    // Groupe 1 en aller-retour : 6 matchs pour 3 équipes → 4 matchs chacune.
+    const s = construireStructure(
+      entree({ matchsParGroupe: new Map([[11, 6]]) }),
+    );
+    expect(s.matchsParEquipe).toEqual({ min: 2, max: 6 });
+  });
+
+  it('sans graphe : null', () => {
+    expect(
+      construireStructure(entree({ graphe: null })).matchsParEquipe,
+    ).toBeNull();
+  });
+
+  it('planning non publié : null, même avec un graphe', () => {
+    const e = entree();
+    const s = construireStructure({
+      ...e,
+      edition: { ...e.edition, etape: 'INSCRIPTIONS_OUVERTES' },
+    });
+    expect(s.matchsParEquipe).toBeNull();
   });
 });
 

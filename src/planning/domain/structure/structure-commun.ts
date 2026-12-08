@@ -3,6 +3,9 @@
  * `creneaux-publics` et `legacy-structure-2026` (évite un import circulaire).
  */
 import type { FormuleGroupe, NatureGroupe } from './nature-groupes';
+import type { MatchsParEquipe } from './matchs-par-equipe';
+
+export type { MatchsParEquipe } from './matchs-par-equipe';
 
 export type TypeJournee = '5V5' | '3V3' | 'MIXTE';
 
@@ -66,6 +69,12 @@ export type StructureTournoi = {
   competitions: CompetitionStructure[];
   activites: ActiviteStructure[];
   phases: PhaseStructure[];
+  /**
+   * Matchs joués par équipe sur le tournoi, du parcours le plus court au plus
+   * long (spec ux-infos-coherence-avec-formule, Arch D1). null : legacy, planning
+   * non publié ou ronde suisse non générée.
+   */
+  matchsParEquipe: MatchsParEquipe | null;
 };
 
 export type CreneauActivitePublic = {
@@ -82,6 +91,13 @@ export type CreneauActivitePublic = {
   equipeId: number | null;
   /** Nom de l'équipe ou libellé placeholder (« 1er Poule A »). */
   equipeNom: string;
+  /**
+   * Spec planning-repas-j2-conflits-phases-finales (R2) : vrai quand l'équipe
+   * est connue mais qu'un match dont les équipes ne sont pas encore déterminées
+   * (« 1er Poule A »…) chevauche le créneau — l'horaire peut changer
+   * selon le classement. Absent (ou faux) sinon.
+   */
+  horaireIncertain?: boolean;
 };
 
 /** Miroir back de `isPlanningPublie` (front `utils/inscriptionMenus.ts`). */

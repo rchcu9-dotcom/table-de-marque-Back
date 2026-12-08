@@ -173,6 +173,23 @@ export function messageChevauchement(p: {
 }
 
 /**
+ * Spec planning-repas-j2-conflits-phases-finales (R1) :
+ * `{équipe} — J{n} : Repas (12:45–13:25) peut tomber pendant un match selon le classement :
+ * match n°113 (12:28), match n°114 (13:01)`
+ */
+export function messageConflitPossible(p: {
+  equipe: string;
+  jour: number | null;
+  activite: string;
+  matchs: { numMatch: number; debut: Date }[];
+}): string {
+  const liste = p.matchs
+    .map((m) => `match n°${m.numMatch} (${hhmm(m.debut)})`)
+    .join(', ');
+  return `${entete(p.equipe, p.jour)}${p.activite} peut tomber pendant un match selon le classement : ${liste}`;
+}
+
+/**
  * Violation avant tri (M5) : la violation structurée (spec
  * planning-violations-3, S2) et ses clés de tri, calculées par règle comme en
  * feature 2 et non exposées.

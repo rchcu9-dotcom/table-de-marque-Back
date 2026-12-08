@@ -195,7 +195,52 @@ describe('PrismaTournoiPublicReader — formule sportive (ADR-008)', () => {
       const res = await reader.lireStructure(27);
 
       expect(res.codesParGroupe.size).toBe(0);
+      expect(res.matchsParGroupe?.size).toBe(0);
       expect(res.graphe?.groupes).toHaveLength(3);
+    });
+
+    it('compte les matchs rattachés par groupe, toutes lignes de l’édition (ux-infos-coherence-avec-formule, D1)', async () => {
+      const prisma = makePrisma();
+      prisma.formatPhase.findMany.mockResolvedValue(phases);
+      prisma.formatLien.findMany.mockResolvedValue(liens);
+      prisma.planningMatchGroupe.findMany.mockImplementation(
+        (args: { where: { codePoule?: unknown } }) =>
+          Promise.resolve(
+            args.where.codePoule
+              ? []
+              : [
+                  ...[1, 2, 3].map(() => ({ groupeId: 10 })),
+                  ...[1, 2, 3].map(() => ({ groupeId: 11 })),
+                  { groupeId: 20 },
+                ],
+          ),
+      );
+      const reader = new PrismaTournoiPublicReader(prisma as any);
+
+      const res = await reader.lireStructure(27);
+
+      expect(prisma.planningMatchGroupe.findMany).toHaveBeenCalledWith({
+        where: { editionId: 27 },
+        select: { groupeId: true },
+      });
+      expect([...(res.matchsParGroupe ?? new Map())]).toEqual([
+        [10, 3],
+        [11, 3],
+        [20, 1],
+      ]);
+
+      // Bout en bout : poule de 3 (2 matchs), finale pour le 1er → 2 à 3 matchs.
+      const structure = construireStructure({
+        ...res,
+        edition: {
+          id: 27,
+          etape: 'TOURNOI_DEMARRE',
+          affichagePlanningPublic: true,
+          dureeMatchPouleMin: 20,
+          dureeMatchFinalMin: 25,
+        },
+      });
+      expect(structure.matchsParEquipe).toEqual({ min: 2, max: 3 });
     });
 
     it('ni graphe ni créneau (archive 2026) : repli legacy, dates SQL invalides ou nulles ignorées (CA9)', async () => {
@@ -253,10 +298,40 @@ describe('PrismaTournoiPublicReader — formule sportive (ADR-008)', () => {
     function prismaCreneaux() {
       const prisma = makePrisma() as ReturnType<typeof makePrisma> & {
         planningMatchSlot: { findMany: jest.Mock };
+        inscEdition: { findUnique: jest.Mock };
       };
       prisma.planningMatchSlot = { findMany: jest.fn().mockResolvedValue([]) };
+      prisma.inscEdition = {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({
+            dureeMatchFinalMin: 33,
+            dureeMatchPouleMin: 27,
+          }),
+      };
       return prisma;
     }
+
+    it('lit les matchs à équipe non déterminée avec la durée majorante (R2 repas)', async () => {
+      const prisma = prismaCreneaux();
+      prisma.$queryRaw
+        .mockResolvedValueOnce([]) // ta_equipes
+        .mockResolvedValueOnce([
+          { NUM_MATCH: 37, DATEHEURE_SQL: '2027-05-30 11:02:00' },
+          { NUM_MATCH: 38, DATEHEURE_SQL: null },
+        ]);
+      const reader = new PrismaTournoiPublicReader(prisma as any);
+
+      const res = await reader.lireCreneaux(2);
+
+      const sql = (
+        prisma.$queryRaw.mock.calls[1][0] as TemplateStringsArray
+      ).join('?');
+      expect(sql).toContain('EQUIPE_ID1 IS NULL OR EQUIPE_ID2 IS NULL');
+      expect(res.matchsEnAttente).toHaveLength(1);
+      const [m] = res.matchsEnAttente!;
+      expect((m.fin.getTime() - m.debut.getTime()) / 60_000).toBe(33);
+    });
 
     it("résout un libellé d'attente par le premier slot résolu, nom du slot sinon nom de l'équipe", async () => {
       const prisma = prismaCreneaux();

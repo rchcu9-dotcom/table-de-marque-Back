@@ -12,7 +12,12 @@ export type ViolationType =
   | 'HORS_HORAIRES'
   | 'PATINOIRE'
   | 'DEPENDANCE'
-  | 'EQUIPES_FICTIVES';
+  | 'EQUIPES_FICTIVES'
+  /**
+   * Créneau d'activité d'une équipe connue qu'un match encore à placeholder peut
+   * chevaucher selon son classement (spec planning-repas-j2-conflits-phases-finales R1).
+   */
+  | 'CONFLIT_POSSIBLE';
 
 export type ViolationGravite = 'bloquante' | 'avertissement';
 
@@ -29,6 +34,7 @@ export const GRAVITE_PAR_TYPE: Readonly<
   EQUIPES_FICTIVES: 'bloquante',
   DELAI: 'avertissement',
   HORS_HORAIRES: 'avertissement',
+  CONFLIT_POSSIBLE: 'avertissement',
 };
 
 /** Élément du planning concerné par une violation (S3). */

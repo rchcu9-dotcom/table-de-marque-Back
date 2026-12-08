@@ -32,13 +32,26 @@ export type EntreeCreneaux = {
   /** D5 : libellé placeholder → équipe résolue (slots de matchs résolus). */
   resolutionParLibelle: Map<string, { equipeId: number; nom: string }>;
   legacy: LegacyEntree | null;
+  /**
+   * Spec planning-repas-j2-conflits-phases-finales (R2), facultatif : plages
+   * des matchs dont au moins une équipe n'est pas encore déterminée.
+   */
+  matchsEnAttente?: { debut: Date; fin: Date }[];
 };
 
 export type DonneesCreneaux = Omit<EntreeCreneaux, 'publie' | 'jours'>;
 
-/** Clé de comparaison des libellés placeholder (espaces et casse neutralisés). */
+/**
+ * Clé de comparaison des libellés placeholder (espaces et casse neutralisés). Le mot
+ * « Groupe » est ignoré : « 1er Groupe Poule A » (libellés écrits avant la spec
+ * ux-libelles-placeholders-groupes-statuts) et « 1er Poule A » ont la même clé.
+ */
 export function cleLibelle(libelle: string): string {
-  return libelle.trim().replace(/\s+/g, ' ').toLowerCase();
+  return libelle
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
+    .replace(/\bgroupe /g, '');
 }
 
 function equipeDuCreneau(
@@ -81,14 +94,24 @@ export function construireCreneauxPublics(
     if (label == null) continue;
     const jour = jourDeDate(e.jours, dateCalendaire(c.date));
     if (!jour) continue;
+    const debutMs = c.heureDebut.getTime();
+    const finMs = debutMs + c.dureeMin * 60_000;
+    // R2 : seule une équipe connue peut être prise par un match à placeholder ;
+    // un créneau lui-même rattaché à une place suit déjà cette place.
+    const horaireIncertain =
+      equipe.equipeId != null &&
+      (e.matchsEnAttente ?? []).some(
+        (m) => debutMs < m.fin.getTime() && finMs > m.debut.getTime(),
+      );
     out.push({
       id: c.id,
       activiteId: c.activiteId,
       activiteLabel: label,
       jour,
       debut: isoParis(c.heureDebut),
-      fin: isoParis(new Date(c.heureDebut.getTime() + c.dureeMin * 60_000)),
+      fin: isoParis(new Date(finMs)),
       ...equipe,
+      ...(horaireIncertain ? { horaireIncertain: true } : {}),
     });
   }
   return out.sort(trier);

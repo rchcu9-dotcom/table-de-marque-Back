@@ -16,7 +16,9 @@ const match = (o: Partial<MatchGroupeClassement>): MatchGroupeClassement => ({
   ...o,
 });
 
-const entree = (o: Partial<EntreeClassementsGroupes> = {}): EntreeClassementsGroupes => ({
+const entree = (
+  o: Partial<EntreeClassementsGroupes> = {},
+): EntreeClassementsGroupes => ({
   groupes: [{ id: 1, nature: 'POULE' }],
   matchs: [],
   nomParEquipeId: new Map([
@@ -36,9 +38,28 @@ describe('construireClassementsGroupes', () => {
     const res = construireClassementsGroupes(
       entree({
         matchs: [
-          match({ numMatch: 1, equipeId1: 1, equipeId2: 2, score: { scoreA: 3, scoreB: 1 } }),
-          match({ numMatch: 2, equipeId1: 2, equipeId2: 3, libelle1: 'Tigres', libelle2: 'Ours', score: { scoreA: 2, scoreB: 0 } }),
-          match({ numMatch: 3, equipeId1: 1, equipeId2: 3, libelle1: 'Lions', libelle2: 'Ours', score: { scoreA: 1, scoreB: 1 } }),
+          match({
+            numMatch: 1,
+            equipeId1: 1,
+            equipeId2: 2,
+            score: { scoreA: 3, scoreB: 1 },
+          }),
+          match({
+            numMatch: 2,
+            equipeId1: 2,
+            equipeId2: 3,
+            libelle1: 'Tigres',
+            libelle2: 'Ours',
+            score: { scoreA: 2, scoreB: 0 },
+          }),
+          match({
+            numMatch: 3,
+            equipeId1: 1,
+            equipeId2: 3,
+            libelle1: 'Lions',
+            libelle2: 'Ours',
+            score: { scoreA: 1, scoreB: 1 },
+          }),
         ],
       }),
       engine,
@@ -66,7 +87,7 @@ describe('construireClassementsGroupes', () => {
     });
   });
 
-  it("ignore les groupes qui ne sont pas des poules et ceux sans match", () => {
+  it('ignore les groupes qui ne sont pas des poules et ceux sans match', () => {
     const res = construireClassementsGroupes(
       entree({
         groupes: [
@@ -75,7 +96,11 @@ describe('construireClassementsGroupes', () => {
           { id: 3, nature: 'POULE_CLASSEMENT' },
           { id: 4, nature: 'POULE' },
         ],
-        matchs: [match({ groupeId: 1 }), match({ groupeId: 2 }), match({ groupeId: 3 })],
+        matchs: [
+          match({ groupeId: 1 }),
+          match({ groupeId: 2 }),
+          match({ groupeId: 3 }),
+        ],
       }),
       engine,
     );
@@ -86,9 +111,26 @@ describe('construireClassementsGroupes', () => {
     const res = construireClassementsGroupes(
       entree({
         matchs: [
-          match({ numMatch: 1, equipeId1: 1, equipeId2: null, libelle2: '1er Poule A' }),
-          match({ numMatch: 2, equipeId1: null, equipeId2: 1, libelle1: '  1er   poule A ', libelle2: 'Lions' }),
-          match({ numMatch: 3, equipeId1: null, equipeId2: null, libelle1: '2e Poule B', libelle2: '1er Poule A' }),
+          match({
+            numMatch: 1,
+            equipeId1: 1,
+            equipeId2: null,
+            libelle2: '1er Poule A',
+          }),
+          match({
+            numMatch: 2,
+            equipeId1: null,
+            equipeId2: 1,
+            libelle1: '  1er   poule A ',
+            libelle2: 'Lions',
+          }),
+          match({
+            numMatch: 3,
+            equipeId1: null,
+            equipeId2: null,
+            libelle1: '2e Poule B',
+            libelle2: '1er Poule A',
+          }),
         ],
       }),
       engine,
@@ -99,7 +141,12 @@ describe('construireClassementsGroupes', () => {
       [2, '1er Poule A', true],
       [3, '2e Poule B', true],
     ]);
-    expect(lignes[1]).toMatchObject({ equipeId: null, logoUrl: null, joues: 0, points: 0 });
+    expect(lignes[1]).toMatchObject({
+      equipeId: null,
+      logoUrl: null,
+      joues: 0,
+      points: 0,
+    });
     expect(res[0].complet).toBe(false);
   });
 
@@ -117,15 +164,25 @@ describe('construireClassementsGroupes', () => {
     expect(res[0].equipes.find((l) => l.equipeId === 1)?.joues).toBe(1);
   });
 
-  it('repli sur le libellé TA_MATCHS quand ta_equipes ne connaît pas l\'équipe', () => {
+  it("repli sur le libellé TA_MATCHS quand ta_equipes ne connaît pas l'équipe", () => {
     const res = construireClassementsGroupes(
       entree({
         nomParEquipeId: new Map(),
-        matchs: [match({ equipeId1: 7, equipeId2: 8, libelle1: ' Aigles ', libelle2: 'Loups' })],
+        matchs: [
+          match({
+            equipeId1: 7,
+            equipeId2: 8,
+            libelle1: ' Aigles ',
+            libelle2: 'Loups',
+          }),
+        ],
       }),
       engine,
     );
-    expect(res[0].equipes.map((l) => l.nom).sort()).toEqual(['Aigles', 'Loups']);
+    expect(res[0].equipes.map((l) => l.nom).sort()).toEqual([
+      'Aigles',
+      'Loups',
+    ]);
   });
 
   it('transmet les règles de départage au moteur', () => {

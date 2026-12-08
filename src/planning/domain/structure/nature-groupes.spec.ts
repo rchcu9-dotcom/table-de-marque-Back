@@ -41,7 +41,12 @@ function quatrePoulesDeTrois(): EntreeNature {
     [7, 8, 13, 14],
     [9, 10, 15, 16],
   ]) {
-    liens.push(lie(s1, 1, haut), lie(s2, 1, haut), lie(s1, 2, bas), lie(s2, 2, bas));
+    liens.push(
+      lie(s1, 1, haut),
+      lie(s2, 1, haut),
+      lie(s1, 2, bas),
+      lie(s2, 2, bas),
+    );
   }
   return {
     phases: [
@@ -102,27 +107,73 @@ describe('naturesGroupes', () => {
     });
 
     it('demies : DEMI, places 1 à 4', () => {
-      expect(i(5)).toEqual({ nature: 'DEMI', formule: 'MATCH_UNIQUE', placeMin: 1, placeMax: 4 });
+      expect(i(5)).toEqual({
+        nature: 'DEMI',
+        formule: 'MATCH_UNIQUE',
+        placeMin: 1,
+        placeMax: 4,
+      });
       expect(i(6)).toMatchObject({ nature: 'DEMI', placeMin: 1, placeMax: 4 });
     });
 
     it('tours de classement 5–8 et 9–12', () => {
-      expect(i(7)).toMatchObject({ nature: 'TOUR_CLASSEMENT', placeMin: 5, placeMax: 8 });
-      expect(i(8)).toMatchObject({ nature: 'TOUR_CLASSEMENT', placeMin: 5, placeMax: 8 });
-      expect(i(9)).toMatchObject({ nature: 'TOUR_CLASSEMENT', placeMin: 9, placeMax: 12 });
-      expect(i(10)).toMatchObject({ nature: 'TOUR_CLASSEMENT', placeMin: 9, placeMax: 12 });
+      expect(i(7)).toMatchObject({
+        nature: 'TOUR_CLASSEMENT',
+        placeMin: 5,
+        placeMax: 8,
+      });
+      expect(i(8)).toMatchObject({
+        nature: 'TOUR_CLASSEMENT',
+        placeMin: 5,
+        placeMax: 8,
+      });
+      expect(i(9)).toMatchObject({
+        nature: 'TOUR_CLASSEMENT',
+        placeMin: 9,
+        placeMax: 12,
+      });
+      expect(i(10)).toMatchObject({
+        nature: 'TOUR_CLASSEMENT',
+        placeMin: 9,
+        placeMax: 12,
+      });
     });
 
     it('finale 1–2 et petite finale 3–4', () => {
-      expect(i(11)).toEqual({ nature: 'FINALE', formule: 'MATCH_UNIQUE', placeMin: 1, placeMax: 2 });
-      expect(i(12)).toMatchObject({ nature: 'PETITE_FINALE', placeMin: 3, placeMax: 4 });
+      expect(i(11)).toEqual({
+        nature: 'FINALE',
+        formule: 'MATCH_UNIQUE',
+        placeMin: 1,
+        placeMax: 2,
+      });
+      expect(i(12)).toMatchObject({
+        nature: 'PETITE_FINALE',
+        placeMin: 3,
+        placeMax: 4,
+      });
     });
 
     it('matchs de classement 5–6, 7–8, 9–10, 11–12', () => {
-      expect(i(13)).toMatchObject({ nature: 'MATCH_CLASSEMENT', placeMin: 5, placeMax: 6 });
-      expect(i(14)).toMatchObject({ nature: 'MATCH_CLASSEMENT', placeMin: 7, placeMax: 8 });
-      expect(i(15)).toMatchObject({ nature: 'MATCH_CLASSEMENT', placeMin: 9, placeMax: 10 });
-      expect(i(16)).toMatchObject({ nature: 'MATCH_CLASSEMENT', placeMin: 11, placeMax: 12 });
+      expect(i(13)).toMatchObject({
+        nature: 'MATCH_CLASSEMENT',
+        placeMin: 5,
+        placeMax: 6,
+      });
+      expect(i(14)).toMatchObject({
+        nature: 'MATCH_CLASSEMENT',
+        placeMin: 7,
+        placeMax: 8,
+      });
+      expect(i(15)).toMatchObject({
+        nature: 'MATCH_CLASSEMENT',
+        placeMin: 9,
+        placeMax: 10,
+      });
+      expect(i(16)).toMatchObject({
+        nature: 'MATCH_CLASSEMENT',
+        placeMin: 11,
+        placeMax: 12,
+      });
     });
   });
 
@@ -146,19 +197,42 @@ describe('naturesGroupes', () => {
         groupe(8, 4, 1, 2),
       ],
       liens: [
-        lie(1, 1, 2), lie(1, 8, 2), lie(1, 2, 3), lie(1, 7, 3),
-        lie(1, 3, 4), lie(1, 6, 4), lie(1, 4, 5), lie(1, 5, 5),
-        lie(2, 1, 6), lie(5, 1, 6), lie(3, 1, 7), lie(4, 1, 7),
-        elimine(2, 2), elimine(3, 2), elimine(4, 2), elimine(5, 2),
-        lie(6, 1, 8), lie(7, 1, 8), elimine(6, 2), elimine(7, 2),
+        lie(1, 1, 2),
+        lie(1, 8, 2),
+        lie(1, 2, 3),
+        lie(1, 7, 3),
+        lie(1, 3, 4),
+        lie(1, 6, 4),
+        lie(1, 4, 5),
+        lie(1, 5, 5),
+        lie(2, 1, 6),
+        lie(5, 1, 6),
+        lie(3, 1, 7),
+        lie(4, 1, 7),
+        elimine(2, 2),
+        elimine(3, 2),
+        elimine(4, 2),
+        elimine(5, 2),
+        lie(6, 1, 8),
+        lie(7, 1, 8),
+        elimine(6, 2),
+        elimine(7, 2),
       ],
     };
     const infos = naturesGroupes(e);
-    expect(infos.get(1)).toMatchObject({ nature: 'POULE', placeMin: 1, placeMax: 8 });
+    expect(infos.get(1)).toMatchObject({
+      nature: 'POULE',
+      placeMin: 1,
+      placeMax: 8,
+    });
     for (const q of [2, 3, 4, 5]) expect(infos.get(q)?.nature).toBe('QUART');
     expect(infos.get(6)?.nature).toBe('DEMI');
     expect(infos.get(7)?.nature).toBe('DEMI');
-    expect(infos.get(8)).toMatchObject({ nature: 'FINALE', placeMin: 1, placeMax: 2 });
+    expect(infos.get(8)).toMatchObject({
+      nature: 'FINALE',
+      placeMin: 1,
+      placeMax: 2,
+    });
   });
 
   it('huitièmes : remontée de trois niveaux de rang 1', () => {
@@ -171,8 +245,10 @@ describe('naturesGroupes', () => {
       groupe(15, 4, 1, 2),
     ];
     const liens: Lien[] = [];
-    for (let h = 1; h <= 8; h++) liens.push(lie(h, 1, 9 + Math.floor((h - 1) / 2)), elimine(h, 2));
-    for (let q = 9; q <= 12; q++) liens.push(lie(q, 1, q <= 10 ? 13 : 14), elimine(q, 2));
+    for (let h = 1; h <= 8; h++)
+      liens.push(lie(h, 1, 9 + Math.floor((h - 1) / 2)), elimine(h, 2));
+    for (let q = 9; q <= 12; q++)
+      liens.push(lie(q, 1, q <= 10 ? 13 : 14), elimine(q, 2));
     liens.push(lie(13, 1, 15), lie(14, 1, 15), elimine(13, 2), elimine(14, 2));
     const infos = naturesGroupes({
       phases: [1, 2, 3, 4].map((id) => ({ id, ordre: id })),
@@ -199,13 +275,17 @@ describe('naturesGroupes', () => {
     });
   });
 
-  it('le groupe 2 places d\'ordre max de la dernière phase est la finale, même seul', () => {
+  it("le groupe 2 places d'ordre max de la dernière phase est la finale, même seul", () => {
     const infos = naturesGroupes({
       phases: [{ id: 1, ordre: 1 }],
       groupes: [groupe(1, 1, 1, 2)],
       liens: [],
     });
-    expect(infos.get(1)).toMatchObject({ nature: 'FINALE', placeMin: 1, placeMax: 2 });
+    expect(infos.get(1)).toMatchObject({
+      nature: 'FINALE',
+      placeMin: 1,
+      placeMax: 2,
+    });
   });
 
   it("pas de finale si le dernier groupe de la dernière phase n'a pas 2 places", () => {
@@ -228,23 +308,48 @@ describe('naturesGroupes', () => {
         { id: 1, ordre: 1 },
         { id: 2, ordre: 2 },
       ],
-      groupes: [groupe(1, 1, 1, 3), groupe(2, 1, 2, 3), groupe(3, 2, 1, 2), groupe(4, 2, 2, 2)],
+      groupes: [
+        groupe(1, 1, 1, 3),
+        groupe(2, 1, 2, 3),
+        groupe(3, 2, 1, 2),
+        groupe(4, 2, 2, 2),
+      ],
       liens: [
-        lie(1, 1, 4), lie(2, 1, 4),
-        lie(1, 2, 3), lie(2, 2, 3),
-        elimine(1, 3), elimine(2, 3),
+        lie(1, 1, 4),
+        lie(2, 1, 4),
+        lie(1, 2, 3),
+        lie(2, 2, 3),
+        elimine(1, 3),
+        elimine(2, 3),
       ],
     });
-    expect(infos.get(4)).toMatchObject({ nature: 'FINALE', placeMin: 1, placeMax: 2 });
-    expect(infos.get(3)).toMatchObject({ nature: 'MATCH_CLASSEMENT', placeMin: 3, placeMax: 4 });
+    expect(infos.get(4)).toMatchObject({
+      nature: 'FINALE',
+      placeMin: 1,
+      placeMax: 2,
+    });
+    expect(infos.get(3)).toMatchObject({
+      nature: 'MATCH_CLASSEMENT',
+      placeMin: 3,
+      placeMax: 4,
+    });
     // Les deux 3es sont éliminés avec la même clé : classe partagée 5–6.
-    expect(infos.get(1)).toMatchObject({ nature: 'POULE', placeMin: 1, placeMax: 6 });
+    expect(infos.get(1)).toMatchObject({
+      nature: 'POULE',
+      placeMin: 1,
+      placeMax: 6,
+    });
   });
 
   describe('places indéterminées ⇒ toutes à null', () => {
     it('un lien NON_DEFINI', () => {
       const e = quatrePoulesDeTrois();
-      e.liens.push({ groupeSourceId: 16, rangSource: 1, etat: 'NON_DEFINI', groupeCibleId: null });
+      e.liens.push({
+        groupeSourceId: 16,
+        rangSource: 1,
+        etat: 'NON_DEFINI',
+        groupeCibleId: null,
+      });
       const infos = naturesGroupes(e);
       for (const v of infos.values()) {
         expect(v.placeMin).toBeNull();
@@ -254,11 +359,13 @@ describe('naturesGroupes', () => {
       expect(infos.get(11)?.nature).toBe('FINALE');
     });
 
-    it('effectif incohérent (une place de groupe que rien n\'alimente)', () => {
+    it("effectif incohérent (une place de groupe que rien n'alimente)", () => {
       const e = quatrePoulesDeTrois();
       // Le 3e de la poule A est éliminé : le tableau 9–12 (groupe 9) n'a plus qu'une
       // entrée pour 2 places → 13 sorties terminales pour 12 équipes.
-      const idx = e.liens.findIndex((l) => l.groupeSourceId === 1 && l.rangSource === 3);
+      const idx = e.liens.findIndex(
+        (l) => l.groupeSourceId === 1 && l.rangSource === 3,
+      );
       e.liens[idx] = elimine(1, 3);
       const infos = naturesGroupes(e);
       expect([...infos.values()].every((v) => v.placeMin === null)).toBe(true);
@@ -295,11 +402,19 @@ describe('naturesGroupes', () => {
       groupes: [groupe(1, 1, 1, 3)],
       liens: [lie(1, 1, 999), lie(999, 1, 1)],
     });
-    expect(infos.get(1)).toMatchObject({ nature: 'POULE_CLASSEMENT', placeMin: 1, placeMax: 3 });
+    expect(infos.get(1)).toMatchObject({
+      nature: 'POULE_CLASSEMENT',
+      placeMin: 1,
+      placeMax: 3,
+    });
   });
 
   it('aucune phase : aucune finale, natures de repli', () => {
-    const infos = naturesGroupes({ phases: [], groupes: [groupe(1, 1, 1, 2)], liens: [] });
+    const infos = naturesGroupes({
+      phases: [],
+      groupes: [groupe(1, 1, 1, 2)],
+      liens: [],
+    });
     expect(infos.get(1)?.nature).toBe('MATCH_CLASSEMENT');
   });
 });

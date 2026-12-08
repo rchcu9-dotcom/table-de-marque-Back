@@ -51,14 +51,20 @@ export class LiveDetectionService {
   private readonly searchFallbackCooldownMs = Number(
     process.env.LIVE_SEARCH_FALLBACK_COOLDOWN_MS ?? '300000',
   );
-  private readonly channelIdEnv = process.env.YOUTUBE_CHANNEL_ID ?? '';
-  private readonly channelHandle =
-    process.env.YOUTUBE_CHANNEL_HANDLE ?? '@titouankerogues2051';
+  private readonly channelIdEnv = (process.env.YOUTUBE_CHANNEL_ID ?? '').trim();
+  // Spec ux-etats-vides-et-microcopie (R4) : aucune chaîne par défaut. Sans
+  // YOUTUBE_CHANNEL_HANDLE ni YOUTUBE_CHANNEL_ID, pas de détection et lien public masqué.
+  private readonly channelHandle = (
+    process.env.YOUTUBE_CHANNEL_HANDLE ?? ''
+  ).trim();
 
   private lastSearchFallbackAtMs = 0;
   private resolvedChannelId?: string | null;
 
   async detectLive(): Promise<LiveDetectionResult> {
+    if (!this.getChannelUrl()) {
+      return { isLive: false, liveVideoId: null, sourceState: 'ok' };
+    }
     const candidates = await this.resolveLiveVideoCandidatesFromChannelUrl();
 
     let finalCandidates = candidates;
@@ -109,7 +115,7 @@ export class LiveDetectionService {
     return { isLive: false, liveVideoId: null, sourceState: 'ok' };
   }
 
-  getChannelUrl(): string {
+  getChannelUrl(): string | null {
     if (this.channelHandle) {
       const normalized = this.channelHandle.startsWith('@')
         ? this.channelHandle
@@ -119,14 +125,14 @@ export class LiveDetectionService {
     if (this.channelIdEnv) {
       return `https://www.youtube.com/channel/${this.channelIdEnv}`;
     }
-    return 'https://www.youtube.com/@titouankerogues2051';
+    return null;
   }
 
   private getChannelLiveUrl(): string {
     if (this.channelIdEnv) {
       return `https://www.youtube.com/channel/${this.channelIdEnv}/live`;
     }
-    return `${this.getChannelUrl().replace(/\/+$/, '')}/live`;
+    return `${(this.getChannelUrl() ?? '').replace(/\/+$/, '')}/live`;
   }
 
   private async resolveLiveVideoCandidatesFromChannelUrl(): Promise<string[]> {

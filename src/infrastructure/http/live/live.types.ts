@@ -9,7 +9,8 @@ export type LiveMode = 'live' | 'fallback';
 export type LiveStatusResponse = {
   isLive: boolean;
   mode: LiveMode;
-  channelUrl: string;
+  /** null : aucune chaîne configurée (lien public masqué, spec ux-etats-vides-et-microcopie R4). */
+  channelUrl: string | null;
   liveVideoId: string | null;
   liveEmbedUrl: string | null;
   fallbackVideoId: string;

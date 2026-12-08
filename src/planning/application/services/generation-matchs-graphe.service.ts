@@ -28,6 +28,11 @@ import {
   repartirTours,
 } from '../../domain/services/repartition-tours';
 import { FormatGroupe } from '../../domain/entities/format/format-groupe.entity';
+import {
+  libellePerdant,
+  libelleRang,
+  libelleVainqueur,
+} from '../../domain/regles/libelles-placeholder';
 
 export type GenerationMatchsGrapheInput = {
   graphe: FormatGraphe;
@@ -310,7 +315,7 @@ export class GenerationMatchsGrapheService {
           for (const lien of liensGroupe) {
             qualifies.push({
               ref: `placeholder:groupe-${groupe.id}-rang-${lien.rangSource}`,
-              nom: `${lien.rangSource}${lien.rangSource === 1 ? 'er' : 'e'} Groupe ${groupe.nom}`,
+              nom: libelleRang(lien.rangSource, groupe.nom),
               poule: pouleCode,
               rang: lien.rangSource,
             });
@@ -322,7 +327,7 @@ export class GenerationMatchsGrapheService {
               const refsExistants = refsParGroupe.get(lien.groupeCibleId) ?? [];
               refsExistants.push({
                 ref: `placeholder:groupe-${groupe.id}-rang-${lien.rangSource}`,
-                nom: `${lien.rangSource}${lien.rangSource === 1 ? 'er' : 'e'} Groupe ${groupe.nom}`,
+                nom: libelleRang(lien.rangSource, groupe.nom),
               });
               refsParGroupe.set(lien.groupeCibleId, refsExistants);
             }
@@ -389,8 +394,8 @@ export class GenerationMatchsGrapheService {
             const ref = lien.rangSource === 1 ? refVainqueur : refPerdant;
             const nom =
               lien.rangSource === 1
-                ? `Vainqueur Groupe ${groupe.nom}`
-                : `Perdant Groupe ${groupe.nom}`;
+                ? libelleVainqueur(groupe.nom)
+                : libellePerdant(groupe.nom);
             const refsExistants = refsParGroupe.get(lien.groupeCibleId) ?? [];
             refsExistants.push({ ref, nom });
             refsParGroupe.set(lien.groupeCibleId, refsExistants);

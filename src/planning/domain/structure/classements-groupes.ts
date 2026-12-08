@@ -20,7 +20,7 @@ export type LigneClassementGroupe = {
   bp: number;
   bc: number;
   diff: number;
-  /** Place non résolue (libellé d'attente « 1er Groupe Poule A »). */
+  /** Place non résolue (libellé d'attente « 1er Poule A »). */
   enAttente: boolean;
 };
 
