@@ -1,4 +1,6 @@
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import { EnvoiWebhookService } from '@/evenements/application/envoi-webhook.service';
+import { JournalEvenementsFactory } from '@/evenements/infrastructure/journal-evenements.factory';
 import { PlanningPrismaService } from '@/planning/infrastructure/persistence/planning-prisma.service';
 import {
   PLANNING_MATCH_WRITER,
@@ -30,7 +32,7 @@ export type RouvrirCommande = {
  * Écritures atomiques de la validation et de la réouverture (ADR-007). Une seule
  * transaction Prisma : match_live (garde sur l'état courant contre une double action
  * depuis deux postes), match_live_audit, TA_MATCHS via PlanningMatchWriter (D11) et,
- * à la réouverture, planning_match_slots. PlanningPrismaService est l'alias du
+ * à la réouverture, planning_match_slots, puis l'événement du journal (ADR-009). PlanningPrismaService est l'alias du
  * PrismaService partagé par tous les modules (même client que la table de marque).
  */
 @Injectable()
@@ -41,17 +43,20 @@ export class ResultatTransactionRepository {
     private readonly matchWriter: PlanningMatchWriter,
     @Inject(PLANNING_MATCH_SLOT_REPOSITORY)
     private readonly slotRepo: PlanningMatchSlotRepository,
+    private readonly journal: JournalEvenementsFactory,
+    private readonly envoi: EnvoiWebhookService,
   ) {}
 
   /** TERMINE → VALIDE. Les scores écrits sont ceux du journal (score*_cache), relus ici. */
   async valider(cmd: ValiderCommande): Promise<void> {
+    const survenuAt = new Date();
     await this.prisma.$transaction(async (tx) => {
       const maj = await tx.matchLive.updateMany({
         where: { numMatch: cmd.numMatch, etat: 'TERMINE' },
         data: {
           etat: 'VALIDE',
           valideParInitiales: cmd.initiales,
-          valideAt: new Date(),
+          valideAt: survenuAt,
           vainqueurTabEquipeId: cmd.vainqueurTabEquipeId,
         },
       });
@@ -81,11 +86,20 @@ export class ResultatTransactionRepository {
         live.score2Cache,
         tx,
       );
+      await this.journal.sur(tx).enregistrer({
+        type: 'RESULTAT_VALIDE',
+        numMatch: cmd.numMatch,
+        survenuAt,
+        tempsJeuSecondes: null,
+        score: { equipe1: live.score1Cache, equipe2: live.score2Cache },
+      });
     });
+    this.envoi.declencher();
   }
 
   /** VALIDE → TERMINE, résultat retiré de TA_MATCHS, places dépendantes remises en attente. */
   async rouvrir(cmd: RouvrirCommande): Promise<void> {
+    const survenuAt = new Date();
     await this.prisma.$transaction(async (tx) => {
       const live = await tx.matchLive.findUnique({
         where: { numMatch: cmd.numMatch },
@@ -130,7 +144,15 @@ export class ResultatTransactionRepository {
         );
         await this.slotRepo.marquerNonResolu(slot.id, tx);
       }
+      await this.journal.sur(tx).enregistrer({
+        type: 'RESULTAT_ROUVERT',
+        numMatch: cmd.numMatch,
+        survenuAt,
+        tempsJeuSecondes: null,
+        score: { equipe1: live.score1Cache, equipe2: live.score2Cache },
+      });
     });
+    this.envoi.declencher();
   }
 
   /** Dernières entrées du journal d'audit (les plus récentes d'abord). */

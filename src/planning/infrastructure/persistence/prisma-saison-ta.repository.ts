@@ -72,6 +72,7 @@ export class PrismaSaisonTaRepository extends SaisonTaRepository {
       buts,
       penalites,
       preparations,
+      evenements,
     ] = await Promise.all([
       p.taMatch.count(),
       p.taEquipe.count(),
@@ -83,6 +84,7 @@ export class PrismaSaisonTaRepository extends SaisonTaRepository {
       p.matchBut.count(),
       p.matchPenalite.count(),
       p.matchPreparation.count(),
+      p.matchEvenement.count(),
     ]);
     return {
       TA_MATCHS: taMatchs,
@@ -95,24 +97,28 @@ export class PrismaSaisonTaRepository extends SaisonTaRepository {
       match_but: buts,
       match_penalite: penalites,
       match_preparation: preparations,
+      match_evenements: evenements,
     };
   }
 
   async lireComplements(): Promise<Record<TableComplement, unknown[]>> {
     const p = this.prisma;
-    const [slots, live, buts, penalites, preparations] = await Promise.all([
-      p.planningMatchSlot.findMany({ orderBy: { id: 'asc' } }),
-      p.matchLive.findMany({ orderBy: { numMatch: 'asc' } }),
-      p.matchBut.findMany({ orderBy: { id: 'asc' } }),
-      p.matchPenalite.findMany({ orderBy: { id: 'asc' } }),
-      p.matchPreparation.findMany({ orderBy: { numMatch: 'asc' } }),
-    ]);
+    const [slots, live, buts, penalites, preparations, evenements] =
+      await Promise.all([
+        p.planningMatchSlot.findMany({ orderBy: { id: 'asc' } }),
+        p.matchLive.findMany({ orderBy: { numMatch: 'asc' } }),
+        p.matchBut.findMany({ orderBy: { id: 'asc' } }),
+        p.matchPenalite.findMany({ orderBy: { id: 'asc' } }),
+        p.matchPreparation.findMany({ orderBy: { numMatch: 'asc' } }),
+        p.matchEvenement.findMany({ orderBy: { id: 'asc' } }),
+      ]);
     return {
       planning_match_slots: slots,
       match_live: live,
       match_but: buts,
       match_penalite: penalites,
       match_preparation: preparations,
+      match_evenements: evenements,
     };
   }
 
@@ -136,6 +142,8 @@ export class PrismaSaisonTaRepository extends SaisonTaRepository {
         match_penalite: (await tx.matchPenalite.deleteMany({})).count,
         match_live: (await tx.matchLive.deleteMany({})).count,
         match_preparation: (await tx.matchPreparation.deleteMany({})).count,
+        // DELETE et non TRUNCATE : les id (curseur de l'API) ne repartent pas de 1 (ADR-009).
+        match_evenements: (await tx.matchEvenement.deleteMany({})).count,
         // Unicité (num_match, cote) globale : toutes éditions (B7).
         planning_match_slots: (await tx.planningMatchSlot.deleteMany({})).count,
         TA_MATCHS: (await tx.taMatch.deleteMany({})).count,

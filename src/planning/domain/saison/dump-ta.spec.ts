@@ -21,6 +21,7 @@ const complements = () => ({
   match_but: [],
   match_penalite: [],
   match_preparation: [],
+  match_evenements: [],
 });
 
 describe('dump-ta (B6, B7)', () => {
@@ -45,6 +46,7 @@ describe('dump-ta (B6, B7)', () => {
       match_but: 0,
       match_penalite: 0,
       match_preparation: 0,
+      match_evenements: 0,
     });
     expect(() => verifierEnveloppe(env)).not.toThrow();
   });
@@ -98,6 +100,20 @@ describe('dump-ta (B6, B7)', () => {
     complementFaux.compteurs.planning_match_slots = 0;
     expect(() => verifierEnveloppe(complementFaux)).toThrow(
       'planning_match_slots',
+    );
+  });
+
+  it('un dump sans le journal des événements ne permet pas la purge (ADR-009)', () => {
+    const env = envelopper({
+      editionId: 2,
+      editionSortanteId: null,
+      maintenant: new Date(),
+      payload: payload(),
+      complements: complements(),
+    });
+    delete (env.complements as Record<string, unknown>).match_evenements;
+    expect(() => verifierEnveloppe(env)).toThrow(
+      'Table match_evenements absente du dump',
     );
   });
 

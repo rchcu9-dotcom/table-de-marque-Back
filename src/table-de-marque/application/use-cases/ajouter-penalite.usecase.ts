@@ -5,12 +5,15 @@ import {
   MatchLiveRepository,
 } from '../../domain/repositories/match-live.repository';
 import {
-  MATCH_PENALITE_REPOSITORY,
-  MatchPenaliteRepository,
-} from '../../domain/repositories/match-penalite.repository';
+  TRANSACTION_MATCH,
+  TransactionMatch,
+} from '../../domain/repositories/transaction-match';
 import { MatchStreamService } from '@/hooks/match-stream.service';
 import { AjouterPenaliteDto } from '../dto/ajouter-penalite.dto';
-import { chargerMatchSaisissable } from '../services/match-saisissable';
+import {
+  assertMatchSaisissable,
+  chargerMatchSaisissable,
+} from '../services/match-saisissable';
 import {
   ReglesMatch,
   ReglesMatchService,
@@ -20,6 +23,7 @@ import {
   SaisiePenalite,
 } from '../services/controle-saisie.service';
 import { emettreMatchLive } from '../services/emettre-match-live';
+import { evenementPenalite } from '../services/evenements-journal';
 
 /**
  * Durée effective : celle saisie, sinon la durée par défaut du type pour l'édition
@@ -46,31 +50,35 @@ export class AjouterPenaliteUseCase {
   constructor(
     @Inject(MATCH_LIVE_REPOSITORY)
     private readonly matchLiveRepo: MatchLiveRepository,
-    @Inject(MATCH_PENALITE_REPOSITORY)
-    private readonly matchPenaliteRepo: MatchPenaliteRepository,
     private readonly streamService: MatchStreamService,
     private readonly reglesService: ReglesMatchService,
     private readonly controle: ControleSaisieService,
+    @Inject(TRANSACTION_MATCH)
+    private readonly transaction: TransactionMatch,
   ) {}
 
   async execute(
     numMatch: number,
     dto: AjouterPenaliteDto,
   ): Promise<MatchPenalite> {
-    const existing = await chargerMatchSaisissable(
-      this.matchLiveRepo,
-      numMatch,
-    );
+    await chargerMatchSaisissable(this.matchLiveRepo, numMatch);
     const regles = await this.reglesService.getRegles(numMatch);
     const saisie = saisiePenaliteAvecDuree(dto, regles);
     await this.controle.verifierPenalite(numMatch, saisie, regles);
 
-    const penalite = await this.matchPenaliteRepo.create({
+    const { live, penalite } = await this.transaction.executer(
       numMatch,
-      ...saisie,
-    });
+      async (ctx) => {
+        const live = assertMatchSaisissable(ctx.live, numMatch);
+        const creee = await ctx.penalites.create({ numMatch, ...saisie });
+        await ctx.journal.enregistrer(
+          evenementPenalite('PENALITE_AJOUTEE', creee, live),
+        );
+        return { live, penalite: creee };
+      },
+    );
 
-    emettreMatchLive(this.streamService, existing);
+    emettreMatchLive(this.streamService, live);
     return penalite;
   }
 }

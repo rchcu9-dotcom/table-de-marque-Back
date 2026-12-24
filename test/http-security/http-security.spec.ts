@@ -457,7 +457,7 @@ describe('Sécurité HTTP de l’API', () => {
       expect(await appeler(30, image)).toEqual(Array<number>(30).fill(200));
     });
 
-    it('ThrottlerGuard n’est posé que sur AuthController, jamais en global', () => {
+    it('ThrottlerGuard n’est posé que sur AuthController et l’API des événements, jamais en global', () => {
       const parcourir = (dossier: string): string[] =>
         fs.readdirSync(dossier, { withFileTypes: true }).flatMap((entree) => {
           const chemin = path.join(dossier, entree.name);
@@ -471,7 +471,10 @@ describe('Sécurité HTTP de l’API', () => {
         .filter((f) => fs.readFileSync(f, 'utf8').includes('ThrottlerGuard'))
         .map((f) => path.relative(BACK, f).replace(/\\/g, '/'));
 
-      expect(utilisateurs).toEqual(['src/auth/auth.controller.ts']);
+      expect(utilisateurs).toEqual([
+        'src/auth/auth.controller.ts',
+        'src/evenements/infrastructure/http/evenements.controller.ts',
+      ]);
     });
   });
 

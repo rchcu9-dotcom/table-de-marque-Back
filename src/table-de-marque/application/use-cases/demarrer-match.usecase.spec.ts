@@ -6,6 +6,7 @@ import {
   makeMatchLive,
   makeMatchLiveRepo,
   makeStreamService,
+  makeTransactionMatch,
 } from './__fixtures__/match-live.fixtures';
 
 function makeUseCase(
@@ -14,7 +15,7 @@ function makeUseCase(
   const repo = makeMatchLiveRepo(repoOverrides);
   const etatService = new MatchLiveEtatService();
   const streamService = makeStreamService();
-  const useCase = new DemarrerMatchUseCase(repo as any, etatService, streamService as any);
+  const useCase = new DemarrerMatchUseCase(makeTransactionMatch({ matchLive: repo }), etatService, streamService as any);
   return { useCase, repo, streamService };
 }
 

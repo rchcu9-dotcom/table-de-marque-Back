@@ -1,6 +1,10 @@
 import { MatchLive } from '../../../domain/entities/match-live.entity';
 import { MatchBut } from '../../../domain/entities/match-but.entity';
 import { MatchPenalite } from '../../../domain/entities/match-penalite.entity';
+import type {
+  ContexteMatch,
+  TransactionMatch,
+} from '../../../domain/repositories/transaction-match';
 import { MatchLiveEtat } from '../../../domain/enums/match-live-etat.enum';
 
 export const NOW = new Date('2026-09-04T10:00:00.000Z');
@@ -182,5 +186,27 @@ export function makeControleService(
       overrides.verifierBut ?? jest.fn().mockResolvedValue(undefined),
     verifierPenalite:
       overrides.verifierPenalite ?? jest.fn().mockResolvedValue(undefined),
+  };
+}
+
+/** TransactionMatch simulée : exécute le travail sur les dépôts donnés, sans rollback. */
+export function makeTransactionMatch(depots: {
+  matchLive: ReturnType<typeof makeMatchLiveRepo>;
+  buts?: ReturnType<typeof makeMatchButRepo>;
+  penalites?: ReturnType<typeof makeMatchPenaliteRepo>;
+  journal?: { enregistrer: jest.Mock };
+}): TransactionMatch {
+  const matchLive = depots.matchLive;
+  return {
+    executer: async (numMatch, travail) =>
+      travail({
+        live: (await matchLive.findByNumMatch(numMatch)) as MatchLive | null,
+        matchLive,
+        buts: depots.buts ?? makeMatchButRepo(),
+        penalites: depots.penalites ?? makeMatchPenaliteRepo(),
+        journal: depots.journal ?? {
+          enregistrer: jest.fn().mockResolvedValue(undefined),
+        },
+      } as ContexteMatch),
   };
 }

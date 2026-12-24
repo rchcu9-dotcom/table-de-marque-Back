@@ -24,6 +24,7 @@ import { GetReglesMatchUseCase } from '@/table-de-marque/application/use-cases/g
 import { ReglesMatchService } from '@/table-de-marque/application/services/regles-match.service';
 import { ControleSaisieService } from '@/table-de-marque/application/services/controle-saisie.service';
 import { MESSAGE_SAISIE_CHRONO } from '@/table-de-marque/application/services/saisie-autorisee';
+import { TRANSACTION_MATCH, type ContexteMatch } from '@/table-de-marque/domain/repositories/transaction-match';
 import { MATCH_LIVE_REPOSITORY } from '@/table-de-marque/domain/repositories/match-live.repository';
 import { MATCH_BUT_REPOSITORY } from '@/table-de-marque/domain/repositories/match-but.repository';
 import { MATCH_PENALITE_REPOSITORY } from '@/table-de-marque/domain/repositories/match-penalite.repository';
@@ -129,6 +130,24 @@ describe('Saisie table de marque — HTTP (intégration)', () => {
           },
         },
         MatchStreamService,
+        {
+          provide: TRANSACTION_MATCH,
+          inject: [MATCH_LIVE_REPOSITORY, MATCH_BUT_REPOSITORY, MATCH_PENALITE_REPOSITORY],
+          useFactory: (
+            matchLiveRepo: ContexteMatch['matchLive'],
+            butsRepo: ContexteMatch['buts'],
+            penalitesRepo: ContexteMatch['penalites'],
+          ) => ({
+            executer: async (n: number, travail: (ctx: ContexteMatch) => Promise<unknown>) =>
+              travail({
+                live: await matchLiveRepo.findByNumMatch(n),
+                matchLive: matchLiveRepo,
+                buts: butsRepo,
+                penalites: penalitesRepo,
+                journal: { enregistrer: async () => undefined },
+              }),
+          }),
+        },
         // Vrais cas d'usage de la feature.
         AjouterButUseCase,
         ModifierButUseCase,

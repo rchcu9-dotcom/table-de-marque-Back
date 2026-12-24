@@ -13,6 +13,7 @@ import {
   makeMatchLiveRepo,
   makeReglesService,
   makeStreamService,
+  makeTransactionMatch,
 } from './__fixtures__/match-live.fixtures';
 import { ModifierButDto } from '../dto/modifier-but.dto';
 
@@ -50,6 +51,7 @@ function makeUseCase(
     streamService as any,
     makeReglesService() as any,
     controle as any,
+    makeTransactionMatch({ matchLive: matchLiveRepo, buts: matchButRepo }),
   );
   return { useCase, matchLiveRepo, matchButRepo, streamService, controle };
 }

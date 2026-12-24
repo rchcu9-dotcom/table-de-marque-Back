@@ -8,7 +8,14 @@ export async function chargerMatchSaisissable(
   repo: MatchLiveRepository,
   numMatch: number,
 ): Promise<MatchLive> {
-  const ml = await repo.findByNumMatch(numMatch);
+  return assertMatchSaisissable(await repo.findByNumMatch(numMatch), numMatch);
+}
+
+/** Même contrôle sur un match déjà lu (relecture sous verrou dans la transaction). */
+export function assertMatchSaisissable(
+  ml: MatchLive | null,
+  numMatch: number,
+): MatchLive {
   if (!ml) {
     throw new NotFoundException(
       `MatchLive introuvable pour le match ${numMatch}`,

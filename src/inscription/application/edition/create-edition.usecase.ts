@@ -120,6 +120,10 @@ export class CreateEditionUseCase {
           dto.msgChequeInfo1 ?? editionActive?.msgChequeInfo1 ?? null,
         msgChequeInfo2:
           dto.msgChequeInfo2 ?? editionActive?.msgChequeInfo2 ?? null,
+        msgPaiementAttenduNote:
+          dto.msgPaiementAttenduNote ??
+          editionActive?.msgPaiementAttenduNote ??
+          null,
         msgInscriptionConfirmee:
           dto.msgInscriptionConfirmee ??
           editionActive?.msgInscriptionConfirmee ??

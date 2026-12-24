@@ -110,10 +110,13 @@ describe('Accès aux routes de l’AppModule', () => {
     expect(protegees().length).toBeGreaterThan(0);
   });
 
-  it('aucune route publique ne répond 401 sans token (critère 6)', async () => {
+  // GET /v1/evenements : publique pour le guard global, mais protégée par son propre jeton.
+  it('seule la route à jeton dédié répond 401 parmi les routes publiques (critère 6)', async () => {
     const resultats = await statuts(publiques());
 
-    expect(resultats.filter((r) => r.statut === 401)).toEqual([]);
+    expect(resultats.filter((r) => r.statut === 401)).toEqual([
+      { route: 'GET /v1/evenements', statut: 401 },
+    ]);
   });
 
   it('toute route protégée répond 401 sans token (critère 8)', async () => {

@@ -20,6 +20,7 @@ export const TABLES_COMPLEMENTS = [
   'match_but',
   'match_penalite',
   'match_preparation',
+  'match_evenements',
 ] as const;
 export type TableComplement = (typeof TABLES_COMPLEMENTS)[number];
 

@@ -9,6 +9,7 @@ import {
   makeMatchPenaliteRepo,
   makeReglesService,
   makeStreamService,
+  makeTransactionMatch,
 } from './__fixtures__/match-live.fixtures';
 import { ModifierPenaliteDto } from '../dto/modifier-penalite.dto';
 
@@ -35,6 +36,7 @@ function makeUseCase(etat = MatchLiveEtat.EN_PAUSE, penalite: ReturnType<typeof 
     streamService as any,
     makeReglesService() as any,
     controle as any,
+    makeTransactionMatch({ matchLive: matchLiveRepo, penalites: matchPenaliteRepo }),
   );
   return { useCase, matchPenaliteRepo, streamService, controle };
 }

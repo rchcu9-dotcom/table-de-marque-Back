@@ -5,6 +5,7 @@ import {
   makeMatchLive,
   makeMatchLiveRepo,
   makeStreamService,
+  makeTransactionMatch,
 } from './__fixtures__/match-live.fixtures';
 import { EditerChronoDto } from '../dto/editer-chrono.dto';
 
@@ -13,7 +14,7 @@ function makeUseCase(
 ) {
   const repo = makeMatchLiveRepo(repoOverrides);
   const streamService = makeStreamService();
-  const useCase = new EditerChronoUseCase(repo as any, streamService as any);
+  const useCase = new EditerChronoUseCase(makeTransactionMatch({ matchLive: repo }), streamService as any);
   return { useCase, repo, streamService };
 }
 

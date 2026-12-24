@@ -7,6 +7,7 @@ import {
   makeMatchLive,
   makeMatchLiveRepo,
   makeStreamService,
+  makeTransactionMatch,
 } from './__fixtures__/match-live.fixtures';
 
 function makeUseCase(etat: MatchLiveEtat | null, but: ReturnType<typeof makeMatchBut> | null = makeMatchBut({ id: 42 })) {
@@ -16,7 +17,7 @@ function makeUseCase(etat: MatchLiveEtat | null, but: ReturnType<typeof makeMatc
   });
   const matchButRepo = makeMatchButRepo({ findById: jest.fn().mockResolvedValue(but) });
   const streamService = makeStreamService();
-  const useCase = new SupprimerButUseCase(matchLiveRepo as any, matchButRepo as any, streamService as any);
+  const useCase = new SupprimerButUseCase(streamService as any, makeTransactionMatch({ matchLive: matchLiveRepo, buts: matchButRepo }));
   return { useCase, matchLiveRepo, matchButRepo, streamService };
 }
 

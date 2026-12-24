@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { MatchLive } from '../../domain/entities/match-live.entity';
 import { MatchLiveEtat } from '../../domain/enums/match-live-etat.enum';
 import { MatchLiveRepository } from '../../domain/repositories/match-live.repository';
@@ -6,7 +7,11 @@ import { TableDeMarquePrismaService } from './table-de-marque-prisma.service';
 
 @Injectable()
 export class PrismaMatchLiveRepository implements MatchLiveRepository {
-  constructor(private readonly prisma: TableDeMarquePrismaService) {}
+  /** Client partagé, ou transaction en cours (PrismaTransactionMatch). */
+  constructor(
+    @Inject(TableDeMarquePrismaService)
+    private readonly prisma: Prisma.TransactionClient,
+  ) {}
 
   async findByNumMatch(numMatch: number): Promise<MatchLive | null> {
     const row = await this.prisma.matchLive.findUnique({ where: { numMatch } });

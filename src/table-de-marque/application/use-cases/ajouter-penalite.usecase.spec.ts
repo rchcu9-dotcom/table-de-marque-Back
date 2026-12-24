@@ -14,6 +14,7 @@ import {
   makeReglesMatch,
   makeReglesService,
   makeStreamService,
+  makeTransactionMatch,
 } from './__fixtures__/match-live.fixtures';
 import { AjouterPenaliteDto } from '../dto/ajouter-penalite.dto';
 
@@ -37,10 +38,10 @@ function makeUseCase(
   const streamService = makeStreamService();
   const useCase = new AjouterPenaliteUseCase(
     matchLiveRepo as any,
-    matchPenaliteRepo as any,
     streamService as any,
     makeReglesService() as any,
     controle as any,
+    makeTransactionMatch({ matchLive: matchLiveRepo, penalites: matchPenaliteRepo }),
   );
   return { useCase, matchPenaliteRepo, streamService, controle };
 }

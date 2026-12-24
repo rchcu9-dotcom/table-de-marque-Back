@@ -1,42 +1,35 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { MatchLive } from '../../domain/entities/match-live.entity';
 import {
-  MATCH_LIVE_REPOSITORY,
-  MatchLiveRepository,
-} from '../../domain/repositories/match-live.repository';
-import {
-  MATCH_BUT_REPOSITORY,
-  MatchButRepository,
-} from '../../domain/repositories/match-but.repository';
+  TRANSACTION_MATCH,
+  TransactionMatch,
+} from '../../domain/repositories/transaction-match';
 import { MatchStreamService } from '@/hooks/match-stream.service';
 import {
   assertEvenementDuMatch,
-  chargerMatchSaisissable,
+  assertMatchSaisissable,
 } from '../services/match-saisissable';
 import { emettreMatchLive } from '../services/emettre-match-live';
+import { evenementBut } from '../services/evenements-journal';
 
 @Injectable()
 export class SupprimerButUseCase {
   constructor(
-    @Inject(MATCH_LIVE_REPOSITORY)
-    private readonly matchLiveRepo: MatchLiveRepository,
-    @Inject(MATCH_BUT_REPOSITORY)
-    private readonly matchButRepo: MatchButRepository,
     private readonly streamService: MatchStreamService,
+    @Inject(TRANSACTION_MATCH)
+    private readonly transaction: TransactionMatch,
   ) {}
 
   async execute(numMatch: number, id: number): Promise<MatchLive> {
-    await chargerMatchSaisissable(this.matchLiveRepo, numMatch);
-    assertEvenementDuMatch(
-      await this.matchButRepo.findById(id),
-      numMatch,
-      'But',
-      id,
-    );
-
-    await this.matchButRepo.delete(id);
-
-    const updated = await this.matchLiveRepo.recomputeScore(numMatch);
+    const updated = await this.transaction.executer(numMatch, async (ctx) => {
+      assertMatchSaisissable(ctx.live, numMatch);
+      const but = await ctx.buts.findById(id);
+      assertEvenementDuMatch(but, numMatch, 'But', id);
+      await ctx.buts.delete(id);
+      const live = await ctx.matchLive.recomputeScore(numMatch);
+      await ctx.journal.enregistrer(evenementBut('BUT_SUPPRIME', but, live));
+      return live;
+    });
     emettreMatchLive(this.streamService, updated);
     return updated;
   }

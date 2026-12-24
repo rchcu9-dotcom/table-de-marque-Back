@@ -45,6 +45,7 @@ function enveloppe() {
       match_but: [],
       match_penalite: [],
       match_preparation: [],
+      match_evenements: [],
     },
   });
 }
@@ -66,7 +67,7 @@ describe('lireDump', () => {
       planning_match_slots: 1,
       match_live: 0,
     });
-    expect(Object.keys(a.tables)).toHaveLength(10);
+    expect(Object.keys(a.tables)).toHaveLength(11);
   });
 
   it('accepte un export brut GET /export-ta (5 tables, sans compléments ni date)', () => {
@@ -214,6 +215,7 @@ function makePrisma(initial: Partial<Record<string, unknown[]>> = {}) {
     'matchBut',
     'matchPenalite',
     'matchPreparation',
+    'matchEvenement',
   ]) {
     tables[d] = [...(initial[d] ?? [{ ancien: true }])];
     delegues[d] = {
@@ -292,7 +294,7 @@ describe('restaurer', () => {
     ).toBeLessThan(t.taMatch.createMany.mock.invocationCallOrder[0]);
     expect(t.matchLive.createMany).not.toHaveBeenCalled();
     expect(tx.planningBasculeSaison.update).not.toHaveBeenCalled();
-    expect(ORDRE_SUPPRESSION).toHaveLength(10);
+    expect(ORDRE_SUPPRESSION).toHaveLength(11);
   });
 
   it('export brut : ne touche que les 5 tables TA_*', async () => {
@@ -303,6 +305,44 @@ describe('restaurer', () => {
     );
     expect(tables.planningMatchSlot).toEqual([{ ancien: true }]);
     expect(tables.matchLive).toEqual([{ ancien: true }]);
+  });
+
+  it('dump antérieur au journal (sans match_evenements) : restaurable, journal actuel intact', async () => {
+    const env = JSON.parse(serialiserDump(enveloppe()));
+    delete env.complements.match_evenements;
+    delete env.compteurs.match_evenements;
+    const { prisma, tables } = makePrisma();
+    await restaurer(prisma as any, lireDump(Buffer.from(JSON.stringify(env))));
+    expect(tables.taEquipe).toHaveLength(2);
+    expect(tables.matchEvenement).toEqual([{ ancien: true }]);
+  });
+
+  it('journal restauré : ids conservés, un envoi en attente n’est pas renvoyé au webhook', async () => {
+    const env = JSON.parse(serialiserDump(enveloppe()));
+    const ligne = {
+      numMatch: 1,
+      type: 'MATCH_ANNONCE',
+      survenuAt: '2026-05-23T08:00:00.000Z',
+      actionJson: null,
+      envoiProchaineAt: '2026-05-23T08:00:05.000Z',
+    };
+    env.complements.match_evenements = [
+      { ...ligne, id: 41, envoiStatut: 'EN_ATTENTE' },
+      { ...ligne, id: 42, envoiStatut: 'ENVOYE', envoiProchaineAt: null },
+      { ...ligne, id: 43, envoiStatut: null, envoiProchaineAt: null },
+    ];
+    env.compteurs.match_evenements = 3;
+    const { prisma, tables } = makePrisma();
+    await restaurer(prisma as any, lireDump(Buffer.from(JSON.stringify(env))));
+
+    expect(tables.matchEvenement).toMatchObject([
+      { id: 41, envoiStatut: 'ECHEC', envoiProchaineAt: null },
+      { id: 42, envoiStatut: 'ENVOYE' },
+      { id: 43, envoiStatut: null },
+    ]);
+    expect(
+      (tables.matchEvenement[0] as { survenuAt: unknown }).survenuAt,
+    ).toEqual(new Date('2026-05-23T08:00:00.000Z'));
   });
 
   it('écart de comptes après insertion → erreur (transaction annulée)', async () => {

@@ -118,6 +118,11 @@ export class UpdateEditionDto {
   @IsString()
   msgChequeInfo2?: string | null;
 
+  /** Note urgence / non-remboursement (RÉSERVÉE / PAIEMENT ATTENDU). Jetons {{frais}}, {{nbEquipes}}. */
+  @IsOptional()
+  @IsString()
+  msgPaiementAttenduNote?: string | null;
+
   @IsOptional()
   @IsString()
   msgInscriptionConfirmee?: string | null;

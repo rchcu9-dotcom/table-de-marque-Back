@@ -291,6 +291,83 @@ describe('CreateEditionUseCase', () => {
     });
   });
 
+  describe('champ msgPaiementAttenduNote (docs/specs/ajouter-dans-mails-paiement-attendu-note-merci-de-confirmer-.md, CA6)', () => {
+    const NOTE = 'NOTE : merci de confirmer.\n\nNOTE 2 : tableau à {{nbEquipes}} équipes.';
+
+    it('persiste msgPaiementAttenduNote fourni dans le dto, jetons laissés bruts', async () => {
+      const create = jest.fn().mockResolvedValue(makeRawEdition());
+      const useCase = new CreateEditionUseCase(makePrisma(create), makeResolver());
+
+      await useCase.execute(minimalDto({ msgPaiementAttenduNote: NOTE }));
+
+      expect(create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ msgPaiementAttenduNote: NOTE }),
+        include: { anneesAge: true },
+      });
+    });
+
+    it('persiste null quand omis et sans édition active', async () => {
+      const create = jest.fn().mockResolvedValue(makeRawEdition());
+      const useCase = new CreateEditionUseCase(makePrisma(create), makeResolver());
+
+      await useCase.execute(minimalDto());
+
+      expect(create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ msgPaiementAttenduNote: null }),
+        include: { anneesAge: true },
+      });
+    });
+
+    it("reprend la note de l'édition active quand le dto ne la fournit pas", async () => {
+      const create = jest.fn().mockResolvedValue(makeRawEdition());
+      const getEditionActive = jest
+        .fn()
+        .mockResolvedValue(makeEditionActive({ msgPaiementAttenduNote: NOTE }));
+      const useCase = new CreateEditionUseCase(
+        makePrisma(create),
+        makeResolver({ getEditionActive }),
+      );
+
+      await useCase.execute(minimalDto({ etape: 'CREATION_NOUVEAU_TOURNOI' }));
+
+      expect(create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ msgPaiementAttenduNote: NOTE }),
+        include: { anneesAge: true },
+      });
+    });
+
+    it("la note du dto prime sur celle de l'édition active", async () => {
+      const create = jest.fn().mockResolvedValue(makeRawEdition());
+      const getEditionActive = jest
+        .fn()
+        .mockResolvedValue(makeEditionActive({ msgPaiementAttenduNote: NOTE }));
+      const useCase = new CreateEditionUseCase(
+        makePrisma(create),
+        makeResolver({ getEditionActive }),
+      );
+
+      await useCase.execute(
+        minimalDto({ etape: 'CREATION_NOUVEAU_TOURNOI', msgPaiementAttenduNote: 'Autre note' }),
+      );
+
+      expect(create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ msgPaiementAttenduNote: 'Autre note' }),
+        include: { anneesAge: true },
+      });
+    });
+
+    it("l'entité retournée expose la note lue en base", async () => {
+      const create = jest
+        .fn()
+        .mockResolvedValue(makeRawEdition({ msgPaiementAttenduNote: NOTE }));
+      const useCase = new CreateEditionUseCase(makePrisma(create), makeResolver());
+
+      const result = await useCase.execute(minimalDto());
+
+      expect(result.msgPaiementAttenduNote).toBe(NOTE);
+    });
+  });
+
   describe('reprise des paramètres du parcours d\'inscription depuis l\'édition active (docs/specs/en-mode-cration-dun-nouveau-tournoi-tous-les-parametres-de-p.md)', () => {
     it('reprend tarifs/quota/contact/images de l\'édition active quand le dto ne les fournit pas (CA1)', async () => {
       const create = jest.fn().mockResolvedValue(makeRawEdition());

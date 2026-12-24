@@ -42,6 +42,7 @@ export function toEditionEntity(raw: InscEditionAvecAnneesAge): Edition {
     raw.msgPaiementAttendu,
     raw.msgChequeInfo1,
     raw.msgChequeInfo2,
+    raw.msgPaiementAttenduNote ?? null,
     raw.msgInscriptionConfirmee,
     raw.msgRenseigneJoueurs,
     raw.anneesAge.map((a) => a.annee).sort((a, b) => a - b),

@@ -27,8 +27,11 @@ function make(o: { count?: number; live?: Record<string, unknown> | null } = {})
     annulerSlot: jest.fn().mockResolvedValue(undefined),
   };
   const slotRepo = { marquerNonResolu: jest.fn().mockResolvedValue(undefined) };
-  const repo = new ResultatTransactionRepository(prisma as any, matchWriter as any, slotRepo as any);
-  return { repo, prisma, tx, matchWriter, slotRepo };
+  const enregistrer = jest.fn().mockResolvedValue(undefined);
+  const journal = { sur: jest.fn(() => ({ enregistrer })) };
+  const envoi = { declencher: jest.fn() };
+  const repo = new ResultatTransactionRepository(prisma as any, matchWriter as any, slotRepo as any, journal as any, envoi as any);
+  return { repo, prisma, tx, matchWriter, slotRepo, journal, enregistrer, envoi };
 }
 
 describe('ResultatTransactionRepository', () => {
@@ -99,6 +102,43 @@ describe('ResultatTransactionRepository', () => {
       expect(tx.matchLiveAudit.create).not.toHaveBeenCalled();
       expect(matchWriter.effacerResultat).not.toHaveBeenCalled();
       expect(slotRepo.marquerNonResolu).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('journal des événements (ADR-009)', () => {
+    const valider = { numMatch: 29, initiales: 'JD', vainqueurTabEquipeId: 7, utilisateurId: 11 };
+    const rouvrir = { numMatch: 29, motif: 'Erreur', utilisateurId: 12, slots: [slot(1, 31, 1)] };
+    type Contexte = ReturnType<typeof make>;
+    const cas: [string, (r: ResultatTransactionRepository) => Promise<void>, (c: Contexte) => jest.Mock][] = [
+      ['RESULTAT_VALIDE', (r) => r.valider(valider), (c) => c.matchWriter.ecrireResultat],
+      ['RESULTAT_ROUVERT', (r) => r.rouvrir(rouvrir), (c) => c.slotRepo.marquerNonResolu],
+    ];
+
+    it.each(cas)('%s : un événement sans initiales ni motif, en dernière écriture, puis envoi', async (type, agir, derniere) => {
+      const c = make();
+      await agir(c.repo);
+
+      expect(c.journal.sur).toHaveBeenCalledWith(c.tx);
+      expect(c.enregistrer.mock.calls).toEqual([
+        [{ type, numMatch: 29, survenuAt: expect.any(Date), tempsJeuSecondes: null, score: { equipe1: 4, equipe2: 2 } }],
+      ]);
+      const ordre = c.enregistrer.mock.invocationCallOrder[0];
+      expect(derniere(c).mock.invocationCallOrder[0]).toBeLessThan(ordre);
+      expect(c.envoi.declencher.mock.invocationCallOrder[0]).toBeGreaterThan(ordre);
+    });
+
+    it.each(cas)('%s refusé (409) : ni événement ni envoi', async (_type, agir) => {
+      const c = make({ count: 0 });
+      await expect(agir(c.repo)).rejects.toBeInstanceOf(ConflictException);
+      expect(c.enregistrer).not.toHaveBeenCalled();
+      expect(c.envoi.declencher).not.toHaveBeenCalled();
+    });
+
+    it.each(cas)('%s : journal en panne, l’erreur remonte (rollback) et rien n’est envoyé', async (_type, agir) => {
+      const c = make();
+      c.enregistrer.mockRejectedValue(new Error('panne'));
+      await expect(agir(c.repo)).rejects.toThrow('panne');
+      expect(c.envoi.declencher).not.toHaveBeenCalled();
     });
   });
 

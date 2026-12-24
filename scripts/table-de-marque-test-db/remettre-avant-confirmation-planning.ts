@@ -78,6 +78,7 @@ runMain(async () => {
       matchPreparation: await prisma.matchPreparation.findMany({}),
       matchBut: await prisma.matchBut.findMany({}),
       matchPenalite: await prisma.matchPenalite.findMany({}),
+      matchEvenement: await prisma.matchEvenement.findMany({}),
     };
     const volumes = Object.fromEntries(
       Object.entries(sauvegarde)
@@ -119,6 +120,7 @@ runMain(async () => {
           match_penalite: (await tx.matchPenalite.deleteMany({})).count,
           match_live: (await tx.matchLive.deleteMany({})).count,
           match_preparation: (await tx.matchPreparation.deleteMany({})).count,
+          match_evenements: (await tx.matchEvenement.deleteMany({})).count,
           planning_match_slots: (await tx.planningMatchSlot.deleteMany({})).count,
           planning_match_groupes: (await tx.planningMatchGroupe.deleteMany({ where: { editionId } })).count,
           TA_MATCHS: (await tx.taMatch.deleteMany({})).count,

@@ -92,3 +92,36 @@ describe('affichagePlanningPublic hors des routes de publication', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 });
+
+// Spec ajouter-dans-mails-paiement-attendu-note-merci-de-confirmer- (P2) : champ texte facultatif.
+describe('msgPaiementAttenduNote (Create/UpdateEditionDto)', () => {
+  const NOTE = "NOTE : merci de confirmer.\n\nNOTE 2 : tableau à {{nbEquipes}} équipes.";
+
+  it.each([
+    ['PATCH', UpdateEditionDto, {}],
+    ['création', CreateEditionDto, { nom: 'RCHC', categorie: 'U11', annee: 2027 }],
+  ])('accepte (%s) une note multi-paragraphes avec jetons', async (_l, dto, base) => {
+    const result = await pipe.transform(
+      { ...base, msgPaiementAttenduNote: NOTE },
+      transformer(dto),
+    );
+    expect(result.msgPaiementAttenduNote).toBe(NOTE);
+  });
+
+  it.each([null, ''])('accepte un PATCH qui vide la note (%p)', async (valeur) => {
+    const result = await pipe.transform(
+      { msgPaiementAttenduNote: valeur },
+      transformer(UpdateEditionDto),
+    );
+    expect(result.msgPaiementAttenduNote).toBe(valeur);
+  });
+
+  it.each([
+    ['PATCH', UpdateEditionDto, {}],
+    ['création', CreateEditionDto, { nom: 'RCHC', categorie: 'U11', annee: 2027 }],
+  ])('rejette (%s, 400) une note non textuelle', async (_l, dto, base) => {
+    await expect(
+      pipe.transform({ ...base, msgPaiementAttenduNote: 12 }, transformer(dto)),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});

@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { MatchBut } from '../../domain/entities/match-but.entity';
 import {
   CreateMatchButParams,
@@ -9,7 +10,11 @@ import { TableDeMarquePrismaService } from './table-de-marque-prisma.service';
 
 @Injectable()
 export class PrismaMatchButRepository implements MatchButRepository {
-  constructor(private readonly prisma: TableDeMarquePrismaService) {}
+  /** Client partagé, ou transaction en cours (PrismaTransactionMatch). */
+  constructor(
+    @Inject(TableDeMarquePrismaService)
+    private readonly prisma: Prisma.TransactionClient,
+  ) {}
 
   async create(params: CreateMatchButParams): Promise<MatchBut> {
     const row = await this.prisma.matchBut.create({

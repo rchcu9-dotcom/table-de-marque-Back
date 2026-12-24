@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { MatchPenalite } from '../../domain/entities/match-penalite.entity';
 import {
   CreateMatchPenaliteParams,
@@ -39,7 +40,11 @@ export function lireDureeSecondes(
 
 @Injectable()
 export class PrismaMatchPenaliteRepository implements MatchPenaliteRepository {
-  constructor(private readonly prisma: TableDeMarquePrismaService) {}
+  /** Client partagé, ou transaction en cours (PrismaTransactionMatch). */
+  constructor(
+    @Inject(TableDeMarquePrismaService)
+    private readonly prisma: Prisma.TransactionClient,
+  ) {}
 
   async create(params: CreateMatchPenaliteParams): Promise<MatchPenalite> {
     const row = await this.prisma.matchPenalite.create({

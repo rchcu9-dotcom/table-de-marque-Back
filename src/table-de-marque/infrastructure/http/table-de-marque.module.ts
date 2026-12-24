@@ -5,6 +5,9 @@ import { TableDeMarqueController } from './table-de-marque.controller';
 import { TableDeMarquePrismaService } from '../persistence/table-de-marque-prisma.service';
 import { PrismaModule } from '@/infrastructure/persistence/mysql/prisma.module';
 import { PrismaService } from '@/infrastructure/persistence/mysql/prisma.service';
+import { EvenementsModule } from '@/evenements/evenements.module';
+import { PrismaTransactionMatch } from '../persistence/prisma-transaction-match';
+import { TRANSACTION_MATCH } from '../../domain/repositories/transaction-match';
 import { PrismaMatchLiveRepository } from '../persistence/prisma-match-live.repository';
 import { PrismaMatchButRepository } from '../persistence/prisma-match-but.repository';
 import { PrismaMatchPenaliteRepository } from '../persistence/prisma-match-penalite.repository';
@@ -42,7 +45,12 @@ import { ControleSaisieService } from '../../application/services/controle-saisi
 import { ControleJournalService } from '../../application/services/controle-journal.service';
 
 @Module({
-  imports: [PrismaModule, InscriptionModule, PersistenceModule],
+  imports: [
+    PrismaModule,
+    InscriptionModule,
+    PersistenceModule,
+    EvenementsModule,
+  ],
   controllers: [
     TableDeMarqueController,
     TableDeMarquePreparationController,
@@ -64,6 +72,7 @@ import { ControleJournalService } from '../../application/services/controle-jour
       provide: MATCH_PREPARATION_REPOSITORY,
       useClass: PrismaMatchPreparationRepository,
     },
+    { provide: TRANSACTION_MATCH, useClass: PrismaTransactionMatch },
     { provide: AGENDA_GLACE_REPOSITORY, useClass: PrismaAgendaGlaceRepository },
     MatchLiveEtatService,
     AnnoncerMatchUseCase,

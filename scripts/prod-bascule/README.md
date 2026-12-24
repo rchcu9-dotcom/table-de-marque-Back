@@ -52,7 +52,7 @@ Spec `planning-confirmation-garde-fou-changement-saison` (critère 4). L'assista
 nouvelle saison » (`/admin/nouvelle-saison`) stocke avant la purge un dump gzip en base
 (`planning_bascule_dumps`, rattaché à la ligne `planning_bascules_saison`). Il contient les 5
 tables `TA_*` et les tables vidées en plus par la purge (`planning_match_slots`, `match_live`,
-`match_but`, `match_penalite`, `match_preparation`). L'assistant propose aussi de télécharger ce
+`match_but`, `match_penalite`, `match_preparation`, `match_evenements`). L'assistant propose aussi de télécharger ce
 même fichier.
 
 La restauration vide ces tables puis les réinsère depuis le dump, en une seule transaction. Elle
@@ -75,11 +75,17 @@ PROD_DATABASE_URL='mysql://…/rchcu11_tournoi?ssl=true' pnpm run db:prod:restau
 PROD_DATABASE_URL='mysql://…/rchcu11_tournoi?ssl=true' pnpm run db:prod:restaurer-dump-ta --target=rchcu11_tournoi --bascule=<id> --apply
 ```
 
+Un dump antérieur au journal des événements (`match_evenements`, ADR-009) reste restaurable : la table
+n'est alors pas touchée. Les envois au webhook encore en attente dans le dump passent en `ECHEC`.
+
 Après une restauration :
 - le site public relit les `TA_*` restaurées dès l'expiration du cache mémoire du back
   (`CACHE_TTL_MS`). Redémarrer la révision pour un effet immédiat ;
 - la confirmation du planning de la nouvelle édition est de nouveau refusée par le garde-fou
   (409 `SAISON_TA_MATCHS_HORS_SAISON`) : relancer l'assistant le moment venu.
+
+Migration `20261224000000_match_evenements` en prod : **avant** le déploiement du back, par un runner gardé
+de ce dossier à écrire (étape DevOps), après validation de Lionel. `bascule-prod.ts` ne convient pas tel quel.
 
 Migration des tables de bascule en prod (`20261125000000_planning_bascule_saison`) : à passer par
 un runner gardé de ce dossier, sur le modèle de `bascule-prod.ts`, après validation de Lionel.

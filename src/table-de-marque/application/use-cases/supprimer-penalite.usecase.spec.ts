@@ -7,6 +7,7 @@ import {
   makeMatchPenalite,
   makeMatchPenaliteRepo,
   makeStreamService,
+  makeTransactionMatch,
 } from './__fixtures__/match-live.fixtures';
 
 function makeUseCase(
@@ -18,7 +19,7 @@ function makeUseCase(
   });
   const matchPenaliteRepo = makeMatchPenaliteRepo({ findById: jest.fn().mockResolvedValue(penalite) });
   const streamService = makeStreamService();
-  const useCase = new SupprimerPenaliteUseCase(matchLiveRepo as any, matchPenaliteRepo as any, streamService as any);
+  const useCase = new SupprimerPenaliteUseCase(streamService as any, makeTransactionMatch({ matchLive: matchLiveRepo, penalites: matchPenaliteRepo }));
   return { useCase, matchPenaliteRepo, streamService };
 }
 

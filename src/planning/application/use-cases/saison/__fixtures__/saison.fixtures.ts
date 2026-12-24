@@ -89,6 +89,7 @@ export const COMPTEURS_2026: Record<TableDump, number> = {
   match_but: 0,
   match_penalite: 0,
   match_preparation: 0,
+  match_evenements: 0,
 };
 
 export function makeSaisonRepo() {
@@ -129,6 +130,7 @@ export function complements2026(): Record<TableComplement, unknown[]> {
     match_but: [],
     match_penalite: [],
     match_preparation: [],
+    match_evenements: [],
   };
 }
 

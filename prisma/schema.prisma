@@ -207,6 +207,8 @@ model InscEdition {
   msgPaiementAttendu      String?  @map("msg_paiement_attendu") @db.Text
   msgChequeInfo1          String?  @map("msg_cheque_info_1") @db.Text
   msgChequeInfo2          String?  @map("msg_cheque_info_2") @db.Text
+  /// Note urgence / non-remboursement, sous msgChequeInfo2 (RÉSERVÉE / PAIEMENT ATTENDU). Jetons {{frais}}, {{nbEquipes}}.
+  msgPaiementAttenduNote  String?  @map("msg_paiement_attendu_note") @db.Text
   msgInscriptionConfirmee String?  @map("msg_inscription_confirmee") @db.Text
   msgRenseigneJoueurs     String?  @map("msg_renseigne_joueurs") @db.Text
   dureeInterMatchMin          Int?     @map("duree_inter_match_min")
@@ -406,6 +408,32 @@ model MatchLiveAudit {
 
   @@index([numMatch, createdAt], map: "idx_mla_num_match")
   @@map("match_live_audit")
+}
+
+// Journal des événements de match (ADR-009), en ajout seul : seules les colonnes envoi_* et
+// envoye_at sont mises à jour. Sans FK. `id` = curseur de GET /v1/evenements (jamais de TRUNCATE).
+model MatchEvenement {
+  id               Int       @id @default(autoincrement())
+  numMatch         Int       @map("num_match")
+  type             String    @db.VarChar(30)
+  survenuAt        DateTime  @map("survenu_at") @db.DateTime(3)
+  precisionHeure   String    @map("precision_heure") @db.VarChar(10)
+  enregistreAt     DateTime  @map("enregistre_at") @db.DateTime(3)
+  tempsJeuSecondes Int?      @map("temps_jeu_secondes")
+  score1           Int
+  score2           Int
+  // Objet `action` public, sérialisé. String et non Json : la restauration de dump écrit null tel quel.
+  actionJson       String?   @map("action_json") @db.Text
+  // null : webhook inactif à l'écriture. Sinon EN_ATTENTE, ENVOYE ou ECHEC.
+  envoiStatut      String?   @map("envoi_statut") @db.VarChar(12)
+  envoiTentatives  Int       @default(0) @map("envoi_tentatives")
+  // Prochaine tentative, ou fin de la réservation pendant un envoi.
+  envoiProchaineAt DateTime? @map("envoi_prochaine_at") @db.DateTime(3)
+  envoyeAt         DateTime? @map("envoye_at") @db.DateTime(3)
+
+  @@index([numMatch, id], map: "idx_me_match")
+  @@index([envoiStatut, envoiProchaineAt], map: "idx_me_envoi")
+  @@map("match_evenements")
 }
 
 model MatchBut {

@@ -36,6 +36,7 @@ export class Edition {
     public readonly msgPaiementAttendu: string | null,
     public readonly msgChequeInfo1: string | null,
     public readonly msgChequeInfo2: string | null,
+    public readonly msgPaiementAttenduNote: string | null,
     public readonly msgInscriptionConfirmee: string | null,
     public readonly msgRenseigneJoueurs: string | null,
     public readonly anneesAge: number[],

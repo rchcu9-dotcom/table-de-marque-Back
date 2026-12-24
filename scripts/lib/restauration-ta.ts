@@ -20,7 +20,10 @@ export const TABLES_COMPLEMENTS = [
   'match_but',
   'match_penalite',
   'match_preparation',
+  'match_evenements',
 ] as const;
+/** Absentes des dumps antérieurs à leur création : leur absence n'est pas une erreur. */
+const TABLES_FACULTATIVES: readonly string[] = ['match_evenements'];
 export type TableRestauree = (typeof TABLES_TA)[number] | (typeof TABLES_COMPLEMENTS)[number];
 
 /** Clé du dump → modèle Prisma (nom de modèle et délégué du client). */
@@ -35,6 +38,7 @@ export const MODELES: Record<TableRestauree, { modele: string; delegue: string }
   match_but: { modele: 'MatchBut', delegue: 'matchBut' },
   match_penalite: { modele: 'MatchPenalite', delegue: 'matchPenalite' },
   match_preparation: { modele: 'MatchPreparation', delegue: 'matchPreparation' },
+  match_evenements: { modele: 'MatchEvenement', delegue: 'matchEvenement' },
 };
 
 /** Ordre de suppression (enfants d'abord) ; l'insertion se fait dans l'ordre inverse. */
@@ -43,6 +47,7 @@ export const ORDRE_SUPPRESSION: readonly TableRestauree[] = [
   'match_penalite',
   'match_live',
   'match_preparation',
+  'match_evenements',
   'planning_match_slots',
   'TA_MATCHS',
   'ta_classement',
@@ -97,7 +102,7 @@ export function lireDump(contenu: Buffer): DumpRestaurable {
     compteurs[t] = rows.length;
   };
   for (const t of TABLES_TA) prendre(t, payload, true);
-  for (const t of TABLES_COMPLEMENTS) prendre(t, complements, enveloppe);
+  for (const t of TABLES_COMPLEMENTS) prendre(t, complements, enveloppe && !TABLES_FACULTATIVES.includes(t));
 
   return {
     exporteLe: enveloppe ? String(obj.exporteLe) : null,
@@ -228,6 +233,12 @@ export async function restaurer(
               l.equipeRefId = null;
               rapport.equipeRefIdsRetires++;
             }
+          }
+        }
+        if (t === 'match_evenements') {
+          // Ne pas renvoyer d'anciens événements au webhook (ADR-009) : ils restent lisibles par l'API.
+          for (const l of lignes) {
+            if (l.envoiStatut === 'EN_ATTENTE') Object.assign(l, { envoiStatut: 'ECHEC', envoiProchaineAt: null });
           }
         }
         rapport.inserees[t] = lignes.length ? (await delegue(tx, t).createMany({ data: lignes })).count : 0;

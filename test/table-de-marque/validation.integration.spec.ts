@@ -27,6 +27,8 @@ import { MatchBut } from '@/table-de-marque/domain/entities/match-but.entity';
 import { MatchTypePenalite } from '@/table-de-marque/domain/entities/match-type-penalite.entity';
 import { MatchLiveEtat } from '@/table-de-marque/domain/enums/match-live-etat.enum';
 import { TableDeMarqueValidationController } from '@/table-de-marque/validation/infrastructure/table-de-marque-validation.controller';
+import { EnvoiWebhookService } from '@/evenements/application/envoi-webhook.service';
+import { JournalEvenementsFactory } from '@/evenements/infrastructure/journal-evenements.factory';
 import { ResultatTransactionRepository } from '@/table-de-marque/validation/infrastructure/resultat-transaction.repository';
 import { DependancesResultatService } from '@/table-de-marque/validation/application/services/dependances-resultat.service';
 import { ImpactResultatService } from '@/table-de-marque/validation/application/services/impact-resultat.service';
@@ -334,6 +336,8 @@ describe('Validation du résultat — HTTP (intégration, fixture agenda 2027)',
         DependancesResultatService,
         ImpactResultatService,
         ResultatTransactionRepository,
+        { provide: JournalEvenementsFactory, useValue: { sur: () => ({ enregistrer: async () => undefined }) } },
+        { provide: EnvoiWebhookService, useValue: { declencher: () => undefined } },
         PlanningPlaceholderResolverService,
         ReglesMatchService,
         ControleSaisieService,

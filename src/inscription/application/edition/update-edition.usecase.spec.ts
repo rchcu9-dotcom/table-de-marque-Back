@@ -1,6 +1,6 @@
 import { EditionVerrouService } from '../shared/edition-verrou.service';
 import { verrouAutorise } from '../../../../test/support/edition-verrou.mock';
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { UpdateEditionUseCase } from './update-edition.usecase';
 import type { InscriptionPrismaService } from '../../infrastructure/persistence/inscription-prisma.service';
 
@@ -8,7 +8,14 @@ import type { InscriptionPrismaService } from '../../infrastructure/persistence/
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeRawEdition(overrides: { id?: number; etape?: string; nom?: string } = {}) {
+function makeRawEdition(
+  overrides: {
+    id?: number;
+    etape?: string;
+    nom?: string;
+    msgPaiementAttenduNote?: string | null;
+  } = {},
+) {
   return {
     id: overrides.id ?? 1,
     nom: overrides.nom ?? 'RCHC U11 2026',
@@ -42,6 +49,7 @@ function makeRawEdition(overrides: { id?: number; etape?: string; nom?: string }
     msgPaiementAttendu: null,
     msgChequeInfo1: null,
     msgChequeInfo2: null,
+    msgPaiementAttenduNote: overrides.msgPaiementAttenduNote ?? null,
     msgInscriptionConfirmee: null,
     msgRenseigneJoueurs: null,
     anneesAge: [],
@@ -128,6 +136,47 @@ describe('UpdateEditionUseCase', () => {
       where: { id: 1 },
       data: { msgEquipeRefusee: 'Nouveau message de refus' },
       include: { anneesAge: true },
+    });
+  });
+
+  describe('msgPaiementAttenduNote (docs/specs/ajouter-dans-mails-paiement-attendu-note-merci-de-confirmer-.md, CA6)', () => {
+    it.each([
+      ['une note', 'NOTE : merci.\n\nNOTE 2 : {{nbEquipes}} équipes.'],
+      ['null (vidage)', null],
+    ])('transmet %s à prisma et renvoie la valeur relue', async (_label, valeur) => {
+      const update = jest
+        .fn()
+        .mockResolvedValue(makeRawEdition({ id: 1, msgPaiementAttenduNote: valeur }));
+      const prisma = makePrisma({
+        findUnique: jest.fn().mockResolvedValue(makeRawEdition({ id: 1 })),
+        update,
+      });
+      const useCase = new UpdateEditionUseCase(prisma, verrouAutorise() as any);
+
+      const result = await useCase.execute(1, { msgPaiementAttenduNote: valeur });
+
+      expect(update).toHaveBeenCalledWith({
+        where: { id: 1 },
+        data: { msgPaiementAttenduNote: valeur },
+        include: { anneesAge: true },
+      });
+      expect(result.msgPaiementAttenduNote).toBe(valeur);
+    });
+
+    it('refuse (409) la note sur une édition aux inscriptions ouvertes : verrou inchangé (décision Arch)', async () => {
+      const update = jest.fn();
+      const prisma = makePrisma({
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ etape: 'INSCRIPTIONS_OUVERTES', affichagePlanningPublic: false }),
+        update,
+      });
+      const useCase = new UpdateEditionUseCase(prisma, new EditionVerrouService(prisma));
+
+      await expect(
+        useCase.execute(1, { msgPaiementAttenduNote: 'Note' }),
+      ).rejects.toThrow(ConflictException);
+      expect(update).not.toHaveBeenCalled();
     });
   });
 });

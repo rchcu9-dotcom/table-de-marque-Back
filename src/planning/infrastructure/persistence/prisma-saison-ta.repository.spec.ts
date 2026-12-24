@@ -15,6 +15,7 @@ function makePrisma() {
     matchPenalite: del(2),
     matchLive: del(3),
     matchPreparation: del(1),
+    matchEvenement: del(9),
     planningMatchSlot: del(10),
     taMatch: del(78),
     taClassement: del(12),
@@ -71,6 +72,10 @@ function makePrisma() {
       count: jest.fn().mockResolvedValue(1),
       findMany: jest.fn().mockResolvedValue([]),
     },
+    matchEvenement: {
+      count: jest.fn().mockResolvedValue(9),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
   };
   return {
     prisma,
@@ -122,7 +127,7 @@ describe('PrismaSaisonTaRepository', () => {
     });
   });
 
-  it('compteurs : les 10 tables du dump', async () => {
+  it('compteurs : les 11 tables du dump', async () => {
     const { repo } = makePrisma();
     expect(await repo.compteurs()).toEqual({
       TA_MATCHS: 78,
@@ -135,14 +140,16 @@ describe('PrismaSaisonTaRepository', () => {
       match_but: 4,
       match_penalite: 2,
       match_preparation: 1,
+      match_evenements: 9,
     });
   });
 
-  it('lireComplements : lit les 5 tables vidées en plus', async () => {
+  it('lireComplements : lit les 6 tables vidées en plus', async () => {
     const { repo } = makePrisma();
     const c = await repo.lireComplements();
     expect(Object.keys(c).sort()).toEqual([
       'match_but',
+      'match_evenements',
       'match_live',
       'match_penalite',
       'match_preparation',
@@ -173,6 +180,7 @@ describe('PrismaSaisonTaRepository', () => {
       match_penalite: 2,
       match_live: 3,
       match_preparation: 1,
+      match_evenements: 9,
       planning_match_slots: 10,
       TA_MATCHS: 78,
       ta_classement: 12,

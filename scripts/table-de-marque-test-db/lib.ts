@@ -133,7 +133,7 @@ export function splitSqlStatements(sql: string): string[] {
 
 const ADDITIVE_PATTERNS: RegExp[] = [
   /^ALTER\s+TABLE\s+`?ta_equipes`?\s+ADD\s+COLUMN\b/i,
-  /^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+`match_(types_penalite_edition|types_penalite|live_audit|live|buts|penalites|preparation)`/i,
+  /^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+`match_(types_penalite_edition|types_penalite|live_audit|live|buts|penalites|preparation|evenements)`/i,
   // Migration 20261122000000 (saisie) : seul ajout de colonne autorisé sur une table du 04/09.
   /^ALTER\s+TABLE\s+`match_penalites`\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+`duree_secondes`\s+INTEGER\s+NULL$/i,
   /^INSERT\s+INTO\s+`match_types_penalite`/i,

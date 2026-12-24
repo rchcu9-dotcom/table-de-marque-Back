@@ -10,11 +10,14 @@ import {
   Sse,
   type DynamicModule,
 } from '@nestjs/common';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { resolveAccess } from '@/auth/access-policy';
 import { CurrentUser } from '@/auth/decorators/current-user.decorator';
 import { Public } from '@/auth/decorators/public.decorator';
 import { RequireAuth } from '@/auth/decorators/require-auth.decorator';
 import { Roles } from '@/auth/decorators/roles.decorator';
+import { EvenementsController } from '@/evenements/infrastructure/http/evenements.controller';
+import { JetonEvenementsGuard } from '@/evenements/infrastructure/http/jeton-evenements.guard';
 import {
   controlerInventaire,
   discoverControllers,
@@ -63,6 +66,8 @@ const PUBLIC_ROUTES = [
   'GET /tournoi/classements-groupes',
   'GET /tournoi/creneaux-activite',
   'GET /tournoi/structure',
+  // Publique pour le guard global (JWT) seulement : protégée par JetonEvenementsGuard (ADR-009).
+  'GET /v1/evenements',
 ];
 
 const PUBLIC_WRITES = ['POST /auth/dev-login'];
@@ -114,7 +119,7 @@ describe('Inventaire des routes du vrai AppModule', () => {
     expect(new Set(PUBLIC_ROUTES).size).toBe(PUBLIC_ROUTES.length);
   });
 
-  it('expose exactement 34 routes publiques', () => {
+  it('expose exactement les routes de PUBLIC_ROUTES', () => {
     const publiques = routes.filter(
       (r) => resolveAccess(r.metadata) === 'public',
     );
@@ -131,6 +136,15 @@ describe('Inventaire des routes du vrai AppModule', () => {
     );
 
     expect(nues.map((r) => r.route)).toEqual([]);
+  });
+
+  it('GET /v1/evenements reste protégée par son guard à jeton (ADR-009)', () => {
+    // La retirer rendrait le journal public sans qu'aucune autre règle ne le signale.
+    const guards = Reflect.getMetadata(
+      GUARDS_METADATA,
+      EvenementsController.prototype.lire,
+    ) as unknown[];
+    expect(guards).toContain(JetonEvenementsGuard);
   });
 
   it('la seule écriture publique est POST /auth/dev-login', () => {

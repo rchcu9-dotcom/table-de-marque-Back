@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { InscriptionModule } from '@/inscription/inscription.module';
 import { PersistenceModule } from '@/infrastructure/persistence/persistence.module';
+import { EvenementsModule } from '@/evenements/evenements.module';
 import { TableDeMarqueModule } from '@/table-de-marque/infrastructure/http/table-de-marque.module';
 import { PlanningModule } from '@/planning/infrastructure/http/planning.module';
 import { TableDeMarqueValidationController } from './infrastructure/table-de-marque-validation.controller';
@@ -21,6 +22,7 @@ import { RouvrirResultatUseCase } from './application/use-cases/rouvrir-resultat
     PersistenceModule,
     TableDeMarqueModule,
     PlanningModule,
+    EvenementsModule,
   ],
   controllers: [TableDeMarqueValidationController],
   providers: [

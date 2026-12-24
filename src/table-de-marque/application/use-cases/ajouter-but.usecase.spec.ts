@@ -14,6 +14,7 @@ import {
   makeReglesMatch,
   makeReglesService,
   makeStreamService,
+  makeTransactionMatch,
 } from './__fixtures__/match-live.fixtures';
 import { AjouterButDto } from '../dto/ajouter-but.dto';
 
@@ -39,10 +40,10 @@ function makeUseCase(
   const regles = makeReglesService();
   const useCase = new AjouterButUseCase(
     matchLiveRepo as any,
-    matchButRepo as any,
     streamService as any,
     regles as any,
     controle as any,
+    makeTransactionMatch({ matchLive: matchLiveRepo, buts: matchButRepo }),
   );
   return { useCase, matchLiveRepo, matchButRepo, streamService, regles, controle };
 }
