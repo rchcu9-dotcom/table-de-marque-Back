@@ -17,9 +17,11 @@ import { HealthModule } from './health/health.module';
 import { PartenaireModule } from './infrastructure/http/partenaire/partenaire.module';
 import { PresentationModule } from './infrastructure/http/presentation/presentation.module';
 import { TableDeMarqueModule } from './table-de-marque/infrastructure/http/table-de-marque.module';
+import { ChallengeSaisieModule } from './challenge-saisie/infrastructure/http/challenge-saisie.module';
 import { PlanningModule } from './planning/infrastructure/http/planning.module';
 import { TableDeMarqueValidationModule } from './table-de-marque/validation/validation.module';
 import { EvenementsHttpModule } from './evenements/evenements-http.module';
+import { NotificationsHttpModule } from './notifications/notifications-http.module';
 import { AuthModule } from './auth/auth.module';
 import { AuthGuard } from './auth/auth.guard';
 
@@ -40,9 +42,11 @@ import { AuthGuard } from './auth/auth.guard';
     PartenaireModule,
     PresentationModule,
     TableDeMarqueModule,
+    ChallengeSaisieModule,
     PlanningModule,
     TableDeMarqueValidationModule,
     EvenementsHttpModule,
+    NotificationsHttpModule,
   ],
   providers: [
     // useExisting (pas useClass) : réutilise l'instance d'AuthGuard déjà construite

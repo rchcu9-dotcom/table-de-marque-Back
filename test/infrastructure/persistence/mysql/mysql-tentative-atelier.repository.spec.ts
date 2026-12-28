@@ -210,3 +210,47 @@ describe('MySqlTentativeAtelierRepository — non saisi ≠ 0', () => {
     await expect(repo.clear()).rejects.toThrow('read-only');
   });
 });
+
+describe('MySqlTentativeAtelierRepository : pénalité porte de l’édition active (feature 1)', () => {
+  const glisseur = { ...vierge(20), TIME_SLALOM: 18_200, NB_PORTES: 2 };
+  const repoAvec = (penalite: unknown) => {
+    const queryRaw = jest
+      .fn()
+      .mockResolvedValueOnce([glisseur])
+      .mockResolvedValueOnce([{ ID: 1, CHALLENGE_SAMEDI_SQL: null }]);
+    if (penalite instanceof Error) queryRaw.mockRejectedValueOnce(penalite);
+    else queryRaw.mockResolvedValueOnce(penalite);
+    return { queryRaw, repo: new MySqlTentativeAtelierRepository({ $queryRaw: queryRaw } as unknown as PrismaService) };
+  };
+
+  it('pénalité 3 s → penaliteMs 3000 dans les metrics glisse', async () => {
+    const { repo } = repoAvec([{ porte: 3 }]);
+    const [t] = await repo.findAll();
+    expect(t.metrics).toEqual({ type: 'glisse_crosse', tempsMs: 18_200, penalites: 2, penaliteMs: 3_000 });
+  });
+
+  it('pénalité 0 (bigint) → penaliteMs 0', async () => {
+    const { repo } = repoAvec([{ porte: 0n }]);
+    expect((await repo.findAll())[0].metrics).toMatchObject({ penaliteMs: 0 });
+  });
+
+  it.each([
+    ['5 s explicite', [{ porte: 5 }]],
+    ['NULL', [{ porte: null }]],
+    ['aucune édition', []],
+    ['colonne absente (erreur SQL)', new Error("Unknown column 'challenge_penalite_porte_s'")],
+    ['valeur invalide', [{ porte: 99 }]],
+  ])('%s → défaut 5 s : metrics inchangées (contrat public identique)', async (_l, penalite) => {
+    const { repo } = repoAvec(penalite);
+    expect((await repo.findAll())[0].metrics).toEqual({ type: 'glisse_crosse', tempsMs: 18_200, penalites: 2 });
+  });
+
+  it('lit l’édition active (hors CREATION_NOUVEAU_TOURNOI, la plus récente)', async () => {
+    const { queryRaw, repo } = repoAvec([{ porte: 3 }]);
+    await repo.findAll();
+    const sql = (queryRaw.mock.calls[2][0] as string[]).join('?');
+    expect(sql).toContain('challenge_penalite_porte_s');
+    expect(sql).toContain("etape <> 'CREATION_NOUVEAU_TOURNOI'");
+    expect(sql).toContain('ORDER BY created_at DESC');
+  });
+});

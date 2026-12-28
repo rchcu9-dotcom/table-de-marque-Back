@@ -21,13 +21,22 @@ function make() {
   const simulationCache = new PlanningSimulationCacheService();
   basculeRepo.trouver.mockResolvedValue(makeBascule({ statut: 'DUMP_OK' }));
   basculeRepo.lireDump.mockResolvedValue(makeDumpStocke());
+  const notifications = { viderTout: jest.fn().mockResolvedValue(undefined) };
   const useCase = new PurgerSaisonUseCase(
     basculeRepo as any,
     saisonRepo as any,
     caches as any,
     simulationCache,
+    notifications as any,
   );
-  return { useCase, basculeRepo, saisonRepo, caches, simulationCache };
+  return {
+    useCase,
+    basculeRepo,
+    saisonRepo,
+    caches,
+    simulationCache,
+    notifications,
+  };
 }
 
 async function refus(p: Promise<unknown>) {
@@ -64,6 +73,20 @@ describe('PurgerSaisonUseCase (étape 2, B7)', () => {
       statut: 'PURGEE',
       volumesPurges: { TA_MATCHS: 2 },
     });
+  });
+
+  it('supprime les abonnements push après la purge, jamais si elle échoue (ADR-010)', async () => {
+    const reussie = make();
+    reussie.basculeRepo.trouver
+      .mockResolvedValueOnce(makeBascule({ statut: 'DUMP_OK' }))
+      .mockResolvedValueOnce(makeBascule({ statut: 'PURGEE' }));
+    await reussie.useCase.execute(2, 7, AUTEUR);
+    expect(reussie.notifications.viderTout).toHaveBeenCalledTimes(1);
+
+    const ratee = make();
+    ratee.saisonRepo.purger.mockRejectedValue(new Error('panne'));
+    await expect(ratee.useCase.execute(2, 7, AUTEUR)).rejects.toThrow('panne');
+    expect(ratee.notifications.viderTout).not.toHaveBeenCalled();
   });
 
   it('404 si la bascule n’appartient pas à l’édition', async () => {

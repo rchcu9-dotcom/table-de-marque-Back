@@ -42,6 +42,8 @@ describe('ChallengeCacheService', () => {
       getClassementGlobal,
       getChallengeVitesseJ3,
       getChallengeJ1Momentum,
+      { execute: jest.fn().mockResolvedValue({ slots: {} }) } as never,
+      { execute: jest.fn().mockResolvedValue({ classement: [] }) } as never,
       stream,
     );
 

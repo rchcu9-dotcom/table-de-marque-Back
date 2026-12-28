@@ -15,6 +15,8 @@ import { JOUEUR_REPOSITORY } from '@/domain/joueur/repositories/joueur.repositor
 import { ATELIER_REPOSITORY } from '@/domain/challenge/repositories/atelier.repository';
 import { TENTATIVE_ATELIER_REPOSITORY } from '@/domain/challenge/repositories/tentative-atelier.repository';
 import { CHALLENGE_VITESSE_J3_REPOSITORY } from '@/domain/challenge/repositories/challenge-vitesse-j3.repository';
+import { CHALLENGE_FINALES_VITESSE_READER } from '@/domain/challenge/repositories/challenge-finales-vitesse.repository';
+import { CHALLENGE_MITRAILLETTE_READER } from '@/domain/challenge/repositories/challenge-mitraillette.reader';
 import { CHALLENGE_GARDIEN_J3_REPOSITORY } from '@/domain/challenge/repositories/challenge-gardien-j3.repository';
 import { CHALLENGE_J1_MOMENTUM_REPOSITORY } from '@/domain/challenge/repositories/challenge-j1-momentum.repository';
 import { InMemoryMatchRepository } from './memory/in-memory-match.repository';
@@ -27,6 +29,8 @@ import { InMemoryMealRepository } from './memory/in-memory-meal.repository';
 import { InMemoryAtelierRepository } from './memory/in-memory-atelier.repository';
 import { InMemoryTentativeAtelierRepository } from './memory/in-memory-tentative-atelier.repository';
 import { InMemoryChallengeVitesseJ3Repository } from './memory/in-memory-challenge-vitesse-j3.repository';
+import { InMemoryChallengeFinalesVitesseReader } from './memory/in-memory-challenge-finales-vitesse.reader';
+import { InMemoryChallengeMitrailletteReader } from './memory/in-memory-challenge-mitraillette.reader';
 import { InMemoryChallengeGardienJ3Repository } from './memory/in-memory-challenge-gardien-j3.repository';
 import { InMemoryChallengeJ1MomentumRepository } from './memory/in-memory-challenge-j1-momentum.repository';
 import { MatchCacheService } from './match-cache.service';
@@ -43,6 +47,8 @@ import { MySqlMealRepository } from './mysql/mysql-meal.repository';
 import { MySqlAtelierRepository } from './mysql/mysql-atelier.repository';
 import { MySqlTentativeAtelierRepository } from './mysql/mysql-tentative-atelier.repository';
 import { MySqlChallengeVitesseJ3Repository } from './mysql/mysql-challenge-vitesse-j3.repository';
+import { MySqlChallengeFinalesVitesseReader } from './mysql/mysql-challenge-finales-vitesse.reader';
+import { MySqlChallengeMitrailletteReader } from './mysql/mysql-challenge-mitraillette.reader';
 import { MySqlChallengeGardienJ3Repository } from './mysql/mysql-challenge-gardien-j3.repository';
 import { MySqlChallengeJ1MomentumRepository } from './mysql/mysql-challenge-j1-momentum.repository';
 import { MySqlPartenaireRepository } from './mysql/mysql-partenaire.repository';
@@ -216,6 +222,24 @@ const challengeVitesseJ3PersistenceProvider = {
   inject: [PrismaService],
 };
 
+/** Finales vitesse du J2 (tables challenge_finales_*) : même driver que la lecture héritée. */
+const challengeFinalesVitesseReaderProvider = {
+  provide: CHALLENGE_FINALES_VITESSE_READER,
+  useFactory: (prisma: PrismaService) => {
+    const driver =
+      (process.env.CHALLENGE_VITESSE_J3_REPOSITORY_DRIVER ??
+        process.env.JOUEUR_REPOSITORY_DRIVER ??
+        '')
+        .trim()
+        .toLowerCase() || 'memory';
+    if (driver === 'prisma') {
+      return new MySqlChallengeFinalesVitesseReader(prisma);
+    }
+    return new InMemoryChallengeFinalesVitesseReader();
+  },
+  inject: [PrismaService],
+};
+
 const challengeGardienJ3PersistenceProvider = {
   provide: CHALLENGE_GARDIEN_J3_REPOSITORY,
   useFactory: (prisma: PrismaService) => {
@@ -229,6 +253,24 @@ const challengeGardienJ3PersistenceProvider = {
       return new MySqlChallengeGardienJ3Repository(prisma);
     }
     return new InMemoryChallengeGardienJ3Repository();
+  },
+  inject: [PrismaService],
+};
+
+/** Mitraillette des gardiens (trace challenge_saisies) : même driver que leurs finales. */
+const challengeMitrailletteReaderProvider = {
+  provide: CHALLENGE_MITRAILLETTE_READER,
+  useFactory: (prisma: PrismaService) => {
+    const driver =
+      (process.env.CHALLENGE_GARDIEN_J3_REPOSITORY_DRIVER ??
+        process.env.JOUEUR_REPOSITORY_DRIVER ??
+        '')
+        .trim()
+        .toLowerCase() || 'memory';
+    if (driver === 'prisma') {
+      return new MySqlChallengeMitrailletteReader(prisma);
+    }
+    return new InMemoryChallengeMitrailletteReader();
   },
   inject: [PrismaService],
 };
@@ -306,7 +348,9 @@ const challengeJ1MomentumPersistenceProvider = {
     atelierPersistenceProvider,
     tentativeAtelierPersistenceProvider,
     challengeVitesseJ3PersistenceProvider,
+    challengeFinalesVitesseReaderProvider,
     challengeGardienJ3PersistenceProvider,
+    challengeMitrailletteReaderProvider,
     challengeJ1MomentumPersistenceProvider,
     partenairePersistenceProvider,
     presentationArticlePersistenceProvider,
@@ -321,7 +365,9 @@ const challengeJ1MomentumPersistenceProvider = {
     ATELIER_REPOSITORY,
     TENTATIVE_ATELIER_REPOSITORY,
     CHALLENGE_VITESSE_J3_REPOSITORY,
+    CHALLENGE_FINALES_VITESSE_READER,
     CHALLENGE_GARDIEN_J3_REPOSITORY,
+    CHALLENGE_MITRAILLETTE_READER,
     CHALLENGE_J1_MOMENTUM_REPOSITORY,
     PARTENAIRE_REPOSITORY,
     PRESENTATION_REPOSITORY,

@@ -19,9 +19,17 @@ import {
   ClassementGlobalEntry,
 } from '@/application/challenge/use-cases/get-classement-global.usecase';
 import {
-  GetChallengeVitesseJ3UseCase,
-  ChallengeVitesseJ3Response,
-} from '@/application/challenge/use-cases/get-challenge-vitesse-j3.usecase';
+  GetChallengeVitesseFinalesUseCase,
+  ChallengeVitesseFinalesResponse,
+} from '@/application/challenge/use-cases/get-challenge-vitesse-finales.usecase';
+import {
+  GetChallengeGardienFinalesUseCase,
+  ChallengeGardienFinalesResponse,
+} from '@/application/challenge/use-cases/get-challenge-gardien-finales.usecase';
+import {
+  GetChallengeMitrailletteUseCase,
+  ChallengeMitrailletteResponse,
+} from '@/application/challenge/use-cases/get-challenge-mitraillette.usecase';
 import {
   GetChallengeJ1MomentumUseCase,
   ChallengeJ1MomentumResponseItem,
@@ -32,8 +40,10 @@ export type ChallengeSnapshot = {
   ateliers: Atelier[];
   classementGlobal: ClassementGlobalEntry[];
   classementByAtelier: Record<string, ClassementEntry[]>;
-  vitesseJ3: ChallengeVitesseJ3Response;
+  vitesseFinales: ChallengeVitesseFinalesResponse;
   j1Momentum: ChallengeJ1MomentumResponseItem[];
+  gardienFinales: ChallengeGardienFinalesResponse;
+  mitraillette: ChallengeMitrailletteResponse;
 };
 
 type ChallengeDiff = {
@@ -58,8 +68,10 @@ export class ChallengeCacheService {
     private readonly getAteliers: GetAteliersUseCase,
     private readonly getClassementAtelier: GetClassementAtelierUseCase,
     private readonly getClassementGlobal: GetClassementGlobalUseCase,
-    private readonly getChallengeVitesseJ3: GetChallengeVitesseJ3UseCase,
+    private readonly getChallengeVitesseFinales: GetChallengeVitesseFinalesUseCase,
     private readonly getChallengeJ1Momentum: GetChallengeJ1MomentumUseCase,
+    private readonly getChallengeGardienFinales: GetChallengeGardienFinalesUseCase,
+    private readonly getChallengeMitraillette: GetChallengeMitrailletteUseCase,
     @Optional()
     private readonly stream?: ChallengeStreamService,
   ) {}
@@ -131,12 +143,22 @@ export class ChallengeCacheService {
   }
 
   private async buildSnapshot(): Promise<ChallengeSnapshot> {
-    const [all, ateliers, classementGlobal, vitesseJ3, j1Momentum] = await Promise.all([
+    const [
+      all,
+      ateliers,
+      classementGlobal,
+      vitesseFinales,
+      j1Momentum,
+      gardienFinales,
+      mitraillette,
+    ] = await Promise.all([
       this.getChallengeAll.execute(),
       this.getAteliers.execute(),
       this.getClassementGlobal.execute(),
-      this.getChallengeVitesseJ3.execute(),
+      this.getChallengeVitesseFinales.execute(),
       this.getChallengeJ1Momentum.execute(),
+      this.getChallengeGardienFinales.execute(),
+      this.getChallengeMitraillette.execute(),
     ]);
 
     const classementByAtelierEntries = await Promise.all(
@@ -151,8 +173,10 @@ export class ChallengeCacheService {
       ateliers,
       classementGlobal,
       classementByAtelier: Object.fromEntries(classementByAtelierEntries),
-      vitesseJ3,
+      vitesseFinales,
       j1Momentum,
+      gardienFinales,
+      mitraillette,
     };
   }
 
@@ -268,8 +292,10 @@ export class ChallengeCacheService {
       ateliers,
       classementGlobal,
       classementByAtelier,
-      vitesseJ3: snapshot.vitesseJ3,
+      vitesseFinales: snapshot.vitesseFinales,
       j1Momentum: snapshot.j1Momentum,
+      gardienFinales: snapshot.gardienFinales,
+      mitraillette: snapshot.mitraillette,
     };
 
     return createHash('sha256').update(JSON.stringify(plain)).digest('hex');

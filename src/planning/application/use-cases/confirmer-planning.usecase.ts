@@ -25,6 +25,7 @@ import { BasculeSaisonRepository } from '../../domain/repositories/bascule-saiso
 import { PlanningPrismaService } from '../../infrastructure/persistence/planning-prisma.service';
 import { MESSAGE_PLANNING_PUBLIE } from '@/inscription/domain/edition-regles';
 import { conflitCloture } from '../services/conflit-cloture';
+import { NettoyagePushService } from '@/notifications/application/services/nettoyage-push.service';
 
 export type ConfirmerPlanningResult = {
   nbMatchsCrees: number;
@@ -49,6 +50,7 @@ export class ConfirmerPlanningUseCase {
     @Optional() private readonly saisonGuard?: SaisonTaGuardService,
     @Optional() private readonly basculeRepo?: BasculeSaisonRepository,
     @Optional() private readonly prisma?: PlanningPrismaService,
+    @Optional() private readonly notifications?: NettoyagePushService,
   ) {}
 
   async execute(
@@ -91,6 +93,7 @@ export class ConfirmerPlanningUseCase {
       editionId,
       surfacages,
     );
+    await this.notifications?.oublierAppelsVestiaire(editionId);
     const assignations = simulation.activites.map((a) => {
       const equipeId = equipeIdByRef.get(a.equipeRef) ?? null;
       return {

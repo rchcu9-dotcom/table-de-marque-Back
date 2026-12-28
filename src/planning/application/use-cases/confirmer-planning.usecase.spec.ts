@@ -271,6 +271,43 @@ describe('ConfirmerPlanningUseCase — garde-fou de saison (B3, B11)', () => {
   });
 });
 
+describe('ConfirmerPlanningUseCase — notifications push (ADR-010)', () => {
+  function monter(equipes = [makeEquipe({ ref: 'real:1' })]) {
+    const cache = new PlanningSimulationCacheService();
+    cache.set(4, makeSimulationResult({ editionId: 4, equipes }));
+    const matchWriter = { ecrireMatchs: jest.fn().mockResolvedValue(2) };
+    const notifications = { oublierAppelsVestiaire: jest.fn().mockResolvedValue(undefined) };
+    const useCase = new ConfirmerPlanningUseCase(
+      cache,
+      matchWriter as any,
+      { assignerEquipes: jest.fn().mockResolvedValue([]) } as any,
+      { record: jest.fn().mockResolvedValue({ id: 5 }) } as any,
+      undefined,
+      undefined,
+      undefined,
+      notifications as any,
+    );
+    return { useCase, matchWriter, notifications };
+  }
+
+  it('oublie les appels au vestiaire une fois les matchs réécrits', async () => {
+    const { useCase, matchWriter, notifications } = monter();
+    await useCase.execute(4, {});
+    expect(notifications.oublierAppelsVestiaire.mock.calls).toEqual([[4]]);
+    expect(matchWriter.ecrireMatchs.mock.invocationCallOrder[0]).toBeLessThan(
+      notifications.oublierAppelsVestiaire.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('confirmation refusée : les appels sont conservés', async () => {
+    const { useCase, notifications } = monter([
+      makeEquipe({ ref: 'fictive:1', fictive: true, equipeId: null }),
+    ]);
+    await expect(useCase.execute(4, {})).rejects.toThrow(BadRequestException);
+    expect(notifications.oublierAppelsVestiaire).not.toHaveBeenCalled();
+  });
+});
+
 describe('ConfirmerPlanningUseCase — planning publié (spec cloture-2, G4 / C9)', () => {
   function monter(edition: { etape: string; affichagePlanningPublic: boolean } | null) {
     const cache = new PlanningSimulationCacheService();

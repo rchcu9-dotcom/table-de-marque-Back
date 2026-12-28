@@ -8,8 +8,9 @@ import { RecordTentativeUseCase } from '@/application/challenge/use-cases/record
 import { ClassementService } from '@/domain/challenge/services/classement.service';
 import { GetChallengeByEquipeUseCase } from '@/application/challenge/use-cases/get-challenge-by-equipe.usecase';
 import { GetChallengeAllUseCase } from '@/application/challenge/use-cases/get-challenge-all.usecase';
-import { GetChallengeVitesseJ3UseCase } from '@/application/challenge/use-cases/get-challenge-vitesse-j3.usecase';
-import { GetChallengeGardienJ3UseCase } from '@/application/challenge/use-cases/get-challenge-gardien-j3.usecase';
+import { GetChallengeVitesseFinalesUseCase } from '@/application/challenge/use-cases/get-challenge-vitesse-finales.usecase';
+import { GetChallengeGardienFinalesUseCase } from '@/application/challenge/use-cases/get-challenge-gardien-finales.usecase';
+import { GetChallengeMitrailletteUseCase } from '@/application/challenge/use-cases/get-challenge-mitraillette.usecase';
 import { GetChallengeJ1MomentumUseCase } from '@/application/challenge/use-cases/get-challenge-j1-momentum.usecase';
 import { ChallengeStreamController } from './challenge.stream.controller';
 import { ChallengeCacheService } from '@/infrastructure/persistence/challenge-cache.service';
@@ -26,13 +27,17 @@ import { ChallengePollingService } from '@/hooks/challenge-polling.service';
     RecordTentativeUseCase,
     GetChallengeByEquipeUseCase,
     GetChallengeAllUseCase,
-    GetChallengeVitesseJ3UseCase,
-    GetChallengeGardienJ3UseCase,
+    GetChallengeVitesseFinalesUseCase,
+    GetChallengeGardienFinalesUseCase,
+    GetChallengeMitrailletteUseCase,
     GetChallengeJ1MomentumUseCase,
     ClassementService,
     ChallengeStreamService,
     ChallengeCacheService,
     ChallengePollingService,
   ],
+  // Saisie du challenge (src/challenge-saisie) : recalcul + SSE après chaque
+  // saisie, sur la même instance que le polling et le flux.
+  exports: [ChallengeCacheService],
 })
 export class ChallengeModule {}

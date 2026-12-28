@@ -6,6 +6,7 @@ import { TableDeMarquePrismaService } from '../persistence/table-de-marque-prism
 import { PrismaModule } from '@/infrastructure/persistence/mysql/prisma.module';
 import { PrismaService } from '@/infrastructure/persistence/mysql/prisma.service';
 import { EvenementsModule } from '@/evenements/evenements.module';
+import { NotificationsModule } from '@/notifications/notifications.module';
 import { PrismaTransactionMatch } from '../persistence/prisma-transaction-match';
 import { TRANSACTION_MATCH } from '../../domain/repositories/transaction-match';
 import { PrismaMatchLiveRepository } from '../persistence/prisma-match-live.repository';
@@ -50,6 +51,7 @@ import { ControleJournalService } from '../../application/services/controle-jour
     InscriptionModule,
     PersistenceModule,
     EvenementsModule,
+    NotificationsModule,
   ],
   controllers: [
     TableDeMarqueController,

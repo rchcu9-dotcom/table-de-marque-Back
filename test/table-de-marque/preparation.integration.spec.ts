@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { AuthGuard } from '@/auth/auth.guard';
 import { AuthPrismaService } from '@/auth/auth-prisma.service';
 import { MatchStreamService } from '@/hooks/match-stream.service';
+import { NotifierAppel } from '@/notifications/domain/notifier-appel';
 import { TableDeMarquePreparationController } from '@/table-de-marque/infrastructure/http/table-de-marque-preparation.controller';
 import { GetMatchPreparationUseCase } from '@/table-de-marque/application/use-cases/get-match-preparation.usecase';
 import { MettreAJourPreparationUseCase } from '@/table-de-marque/application/use-cases/mettre-a-jour-preparation.usecase';
@@ -65,6 +66,7 @@ describe('Préparation du match — HTTP (intégration)', () => {
       controllers: [TableDeMarquePreparationController],
       providers: [
         AuthGuard,
+        { provide: NotifierAppel, useValue: { signaler: jest.fn() } },
         { provide: APP_GUARD, useExisting: AuthGuard },
         {
           provide: AuthPrismaService,

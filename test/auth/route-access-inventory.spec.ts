@@ -37,9 +37,12 @@ const PUBLIC_ROUTES = [
   'GET /challenge/ateliers/:id/classement',
   'GET /challenge/classement-global',
   'GET /challenge/equipes/:id',
+  'GET /challenge/gardien/j2',
   'GET /challenge/gardien/j3',
+  'GET /challenge/gardien/mitraillette',
   'GET /challenge/j1/momentum',
   'GET /challenge/stream',
+  'GET /challenge/vitesse/j2',
   'GET /challenge/vitesse/j3',
   'GET /equipes',
   'GET /equipes/:id',
@@ -56,7 +59,11 @@ const PUBLIC_ROUTES = [
   'GET /matches/momentum',
   'GET /matches/stream',
   'GET /meals',
+  'GET /notifications/configuration',
   'GET /partenaires',
+  'POST /notifications/abonnement',
+  'POST /notifications/abonnement/etat',
+  'POST /notifications/desabonnement',
   'GET /poules/:code/classement',
   'GET /presentation',
   'GET /presentation/image/:fileId',
@@ -70,7 +77,13 @@ const PUBLIC_ROUTES = [
   'GET /v1/evenements',
 ];
 
-const PUBLIC_WRITES = ['POST /auth/dev-login'];
+const PUBLIC_WRITES = [
+  'POST /auth/dev-login',
+  // Abonnement push sans compte (ADR-010) : débit limité et services push connus seulement.
+  'POST /notifications/abonnement',
+  'POST /notifications/abonnement/etat',
+  'POST /notifications/desabonnement',
+];
 
 /** Fichiers présents dans src/ mais déclarés dans aucun module : leurs routes n'existent pas. */
 const CONTROLEURS_NON_MONTES = ['app.controller.ts'];
@@ -147,12 +160,14 @@ describe('Inventaire des routes du vrai AppModule', () => {
     expect(guards).toContain(JetonEvenementsGuard);
   });
 
-  it('la seule écriture publique est POST /auth/dev-login', () => {
+  it('les seules écritures publiques sont celles de PUBLIC_WRITES', () => {
     const ecritures = routes
       .filter((r) => resolveAccess(r.metadata) === 'public')
       .filter((r) => !r.route.startsWith('GET '));
 
-    expect(ecritures.map((r) => r.route)).toEqual(PUBLIC_WRITES);
+    expect(ecritures.map((r) => r.route).sort()).toEqual(
+      [...PUBLIC_WRITES].sort(),
+    );
   });
 
   it.each(ECRITURES_LEGACY)('%s est réservée à ORGANISATEUR', (route) => {

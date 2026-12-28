@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { InscriptionModule } from '@/inscription/inscription.module';
 import { PersistenceModule } from '@/infrastructure/persistence/persistence.module';
+import { NotificationsModule } from '@/notifications/notifications.module';
 import { TableDeMarqueModule } from '@/table-de-marque/infrastructure/http/table-de-marque.module';
 import { ParametresSportifsController } from './parametres-sportifs.controller';
 import { PlanningController } from './planning.controller';
@@ -122,6 +123,7 @@ import { PrismaTournoiPublicReader } from '../persistence/prisma-tournoi-public.
     TableDeMarqueModule,
     // Invalidation du cache public après la bascule de saison (B10).
     CacheModule,
+    NotificationsModule,
   ],
   controllers: [
     ParametresSportifsController,
@@ -257,6 +259,8 @@ import { PrismaTournoiPublicReader } from '../persistence/prisma-tournoi-public.
     PLANNING_MATCH_SLOT_REPOSITORY,
     PLANNING_MATCH_WRITER,
     SynchroniserRostersService,
+    // Saisie du challenge (feature 1) : ordre du fil des équipes.
+    GetCreneauxActivitePublicsUseCase,
   ],
 })
 export class PlanningModule {}

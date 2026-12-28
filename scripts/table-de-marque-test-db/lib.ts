@@ -134,6 +134,15 @@ export function splitSqlStatements(sql: string): string[] {
 const ADDITIVE_PATTERNS: RegExp[] = [
   /^ALTER\s+TABLE\s+`?ta_equipes`?\s+ADD\s+COLUMN\b/i,
   /^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+`match_(types_penalite_edition|types_penalite|live_audit|live|buts|penalites|preparation|evenements)`/i,
+  // Migration 20261224120000 (saisie du challenge) : trace en ajout seul.
+  /^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+`challenge_saisies`/i,
+  // Migration 20261226000000 (saisie J1 des joueurs) : état de passage + 2 colonnes nullables exactes.
+  /^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+`challenge_passages`/i,
+  /^ALTER\s+TABLE\s+`insc_editions`\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+`challenge_penalite_(porte|but)_s`\s+INTEGER\s+NULL$/i,
+  // Migration 20261228000000 (finales vitesse J2) : tirage figé et arrivées, noms exacts.
+  /^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+`challenge_finales_(tirage|arrivees)`/i,
+  // Migration 20261229000000 (notifications push, ADR-010) : noms exacts.
+  /^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+`push_(abonnements|envois)`/i,
   // Migration 20261122000000 (saisie) : seul ajout de colonne autorisé sur une table du 04/09.
   /^ALTER\s+TABLE\s+`match_penalites`\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+`duree_secondes`\s+INTEGER\s+NULL$/i,
   /^INSERT\s+INTO\s+`match_types_penalite`/i,

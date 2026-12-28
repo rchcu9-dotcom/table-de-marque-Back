@@ -22,6 +22,11 @@
     "db:test:tdm:saisie:apply": "tsx scripts/table-de-marque-test-db/apply-migration-saisie.ts",
     "db:test:tdm:validation:apply": "tsx scripts/table-de-marque-test-db/apply-migration-validation.ts",
     "db:test:tdm:evenements:apply": "tsx scripts/table-de-marque-test-db/apply-migration-evenements.ts",
+    "db:test:challenge-saisies:apply": "tsx scripts/table-de-marque-test-db/apply-migration-challenge-saisies.ts",
+    "db:test:challenge-saisie-joueurs:apply": "tsx scripts/table-de-marque-test-db/apply-migration-challenge-saisie-joueurs.ts",
+    "db:test:challenge-finales:apply": "tsx scripts/table-de-marque-test-db/apply-migration-challenge-finales.ts",
+    "db:test:notifications:apply": "tsx scripts/table-de-marque-test-db/apply-migration-notifications.ts",
+    "db:test:notifications:smoke": "tsx scripts/table-de-marque-test-db/smoke-notifications.ts",
     "db:test:tdm:smoke": "tsx scripts/table-de-marque-test-db/smoke-match-live.ts",
     "db:test:tdm:evenements:smoke": "tsx scripts/table-de-marque-test-db/smoke-evenements.ts",
     "db:test:equipes:reprise": "tsx scripts/equipes-referentiel/reprise-nom-complet.ts",
@@ -58,7 +63,8 @@
     "passport-google-oauth20": "^2.0.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "uuid": "^11.1.1"
+    "uuid": "^11.1.1",
+    "web-push": "3.6.7"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",
@@ -72,6 +78,7 @@
     "@types/node": "^22.10.7",
     "@types/passport-google-oauth20": "^2.0.17",
     "@types/supertest": "^6.0.2",
+    "@types/web-push": "3.6.4",
     "eslint": "^9.18.0",
     "eslint-config-prettier": "^10.0.1",
     "eslint-plugin-prettier": "^5.2.2",

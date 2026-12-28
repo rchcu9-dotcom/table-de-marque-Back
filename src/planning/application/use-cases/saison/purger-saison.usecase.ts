@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { gunzipSync } from 'zlib';
 import { BasculeSaisonRepository } from '../../../domain/repositories/bascule-saison.repository';
@@ -21,6 +21,7 @@ import {
 } from '../../dto/saison/bascule-saison.dto';
 import { chargerBascule } from './bascule-chargement';
 import { Auteur } from './demarrer-bascule.usecase';
+import { NettoyagePushService } from '@/notifications/application/services/nettoyage-push.service';
 
 /**
  * Étape 2 (B7) : purge des tables de la saison sortante, refusée tant que le
@@ -34,6 +35,7 @@ export class PurgerSaisonUseCase {
     private readonly saisonRepo: SaisonTaRepository,
     private readonly caches: TaCacheInvalidator,
     private readonly simulationCache: PlanningSimulationCacheService,
+    @Optional() private readonly notifications?: NettoyagePushService,
   ) {}
 
   async execute(
@@ -55,6 +57,8 @@ export class PurgerSaisonUseCase {
       throw err;
     }
 
+    // Hors transaction et hors dump : ne peut pas faire échouer la purge (ADR-010).
+    await this.notifications?.viderTout();
     this.simulationCache.clear(editionId);
     await this.caches.invaliderTout();
     const bascule = await chargerBascule(

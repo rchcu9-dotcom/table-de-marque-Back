@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { Atelier } from '../entities/atelier.entity';
-import { TentativeAtelier } from '../entities/tentative-atelier.entity';
+import {
+  PENALITE_PORTE_DEFAUT_MS,
+  TentativeAtelier,
+} from '../entities/tentative-atelier.entity';
 
 export type ClassementEntry = {
   joueurId: string;
@@ -41,7 +44,9 @@ export class ClassementService {
     }
     if (tentative.metrics.type === 'glisse_crosse') {
       return (
-        tentative.metrics.tempsMs + (tentative.metrics.penalites ?? 0) * 5000
+        tentative.metrics.tempsMs +
+        (tentative.metrics.penalites ?? 0) *
+          (tentative.metrics.penaliteMs ?? PENALITE_PORTE_DEFAUT_MS)
       );
     }
     return tentative.metrics.tempsMs;
@@ -58,6 +63,9 @@ export class ClassementService {
       return {
         tempsMs: tentative.metrics.tempsMs,
         penalites: tentative.metrics.penalites,
+        ...(tentative.metrics.penaliteMs !== undefined
+          ? { penaliteMs: tentative.metrics.penaliteMs }
+          : {}),
       };
     }
     return { tempsMs: tentative.metrics.tempsMs };

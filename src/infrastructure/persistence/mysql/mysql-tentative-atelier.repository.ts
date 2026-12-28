@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { TentativeAtelier } from '@/domain/challenge/entities/tentative-atelier.entity';
+import {
+  PENALITE_PORTE_DEFAUT_MS,
+  TentativeAtelier,
+} from '@/domain/challenge/entities/tentative-atelier.entity';
+import { penaliteOuDefaut } from '@/challenge-saisie/domain/atelier-saisie';
 import { TentativeAtelierRepository } from '@/domain/challenge/repositories/tentative-atelier.repository';
 import {
   ATELIER_ID,
@@ -9,14 +13,7 @@ import {
 } from '@/domain/challenge/services/atelier-saisi';
 import { PrismaService } from './prisma.service';
 import { parseParisSqlDateTime } from './date-paris.utils';
-
-function parseTempsMs(s: string | null | undefined): number {
-  if (!s || s === '0:00:00:000') return 0;
-  const parts = s.split(':');
-  if (parts.length !== 4) return 0;
-  const [h, m, sec, ms] = parts.map(Number);
-  return h * 3_600_000 + m * 60_000 + sec * 1_000 + ms;
-}
+import { parseTempsMs } from '@/challenge-saisie/domain/temps-ta';
 
 type TaJoueurRow = PerfsChallengeTa & {
   ID: number;
@@ -48,7 +45,7 @@ export class MySqlTentativeAtelierRepository extends TentativeAtelierRepository 
   }
 
   async findAll(): Promise<TentativeAtelier[]> {
-    const [joueurs, equipes] = await Promise.all([
+    const [joueurs, equipes, penaliteMs] = await Promise.all([
       this.prisma.$queryRaw<TaJoueurRow[]>`
         SELECT ID, EQUIPE_ID, POSITION, TIME_VITESSE, TIME_SLALOM, NB_PORTES, TIR1, TIR2, TIR3,
                TEMPS_TOTAL, GARDIEN_TIME_VITESSE, GARDIEN_TIME_ATELIER, GARDIEN_NB_BUT, GARDIEN_TIME_TOTAL
@@ -61,6 +58,7 @@ export class MySqlTentativeAtelierRepository extends TentativeAtelierRepository 
         LEFT JOIN ta_classement c ON c.EQUIPE_ID = e.ID
         GROUP BY e.ID
       `,
+      this.penalitePorteMs(),
     ]);
 
     const challengeByEquipe = new Map<number, Date>();
@@ -156,7 +154,14 @@ export class MySqlTentativeAtelierRepository extends TentativeAtelierRepository 
               ATELIER_ID.glisse,
               String(row.ID),
               'glisse_crosse',
-              { type: 'glisse_crosse', tempsMs: slalom, penalites },
+              {
+                type: 'glisse_crosse',
+                tempsMs: slalom,
+                penalites,
+                ...(penaliteMs !== PENALITE_PORTE_DEFAUT_MS
+                  ? { penaliteMs }
+                  : {}),
+              },
               baseDate,
             ),
           );
@@ -165,6 +170,29 @@ export class MySqlTentativeAtelierRepository extends TentativeAtelierRepository 
     });
 
     return attempts;
+  }
+
+  /**
+   * Pénalité par porte de l'édition active (insc_editions.challenge_penalite_porte_s,
+   * migration 20261226000000). Lue en SQL brut : colonne absente, NULL ou
+   * invalide → défaut de 5 s, sans jamais casser la lecture publique.
+   */
+  private async penalitePorteMs(): Promise<number> {
+    try {
+      const rows = await this.prisma.$queryRaw<
+        { porte: number | bigint | null }[]
+      >`
+        SELECT challenge_penalite_porte_s AS porte
+        FROM insc_editions
+        WHERE etape <> 'CREATION_NOUVEAU_TOURNOI'
+        ORDER BY created_at DESC
+        LIMIT 1
+      `;
+      const porte = Array.isArray(rows) ? rows[0]?.porte : null;
+      return penaliteOuDefaut(porte) * 1000;
+    } catch {
+      return PENALITE_PORTE_DEFAUT_MS;
+    }
   }
 
   async findByAtelier(atelierId: string): Promise<TentativeAtelier[]> {

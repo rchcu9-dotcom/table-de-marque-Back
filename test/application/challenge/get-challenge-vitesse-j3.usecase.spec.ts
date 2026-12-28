@@ -5,6 +5,10 @@ import type {
 } from '../../../src/domain/challenge/repositories/challenge-vitesse-j3.repository';
 import { Match } from '../../../src/domain/match/entities/match.entity';
 import type { MatchRepository } from '../../../src/domain/match/repositories/match.repository';
+import { InMemoryChallengeFinalesVitesseReader } from '../../../src/infrastructure/persistence/memory/in-memory-challenge-finales-vitesse.reader';
+
+// Éditions héritées (ta_joueurs.QF/DF/F/V), par l'ancien nom du use case, gardé en alias.
+// Le format du J2 est couvert par get-challenge-vitesse-finales.usecase.spec.ts.
 
 class InMemoryChallengeVitesseJ3Repository
   implements ChallengeVitesseJ3Repository
@@ -48,6 +52,15 @@ function buildTournamentMatches() {
   ];
 }
 
+/** Aucune finale 2027 (état null) ; horaires des phases posés à l'agenda du dernier jour. */
+function agenda() {
+  return new InMemoryChallengeFinalesVitesseReader(null, [
+    { debut: new Date('2026-03-02T08:48:00Z'), activiteLabel: 'Challenge – quarts vitesse' },
+    { debut: new Date('2026-03-02T10:56:00Z'), activiteLabel: 'Challenge – demies vitesse' },
+    { debut: new Date('2026-03-02T13:04:00Z'), activiteLabel: 'Challenge – finale vitesse' },
+  ]);
+}
+
 describe('GetChallengeVitesseJ3UseCase', () => {
   afterEach(() => {
     jest.useRealTimers();
@@ -61,6 +74,7 @@ describe('GetChallengeVitesseJ3UseCase', () => {
         { id: 'qf-1', name: 'Joueur QF', teamId: 'rennes', teamName: 'Rennes', qf: 'QF1' },
       ]),
       new InMemoryMatchRepository(buildTournamentMatches()),
+      agenda(),
     );
 
     const result = await useCase.execute();
@@ -97,6 +111,7 @@ describe('GetChallengeVitesseJ3UseCase', () => {
         { id: 'qf-1', name: 'Joueur QF', teamId: 'rennes', teamName: 'Rennes', qf: 'QF1' },
       ]),
       new InMemoryMatchRepository(buildTournamentMatches()),
+      agenda(),
     );
 
     const result = await useCase.execute();
@@ -115,6 +130,7 @@ describe('GetChallengeVitesseJ3UseCase', () => {
         { id: 'qf-1', name: 'Joueur QF', teamId: 'rennes', teamName: 'Rennes', qf: 'QF1' },
       ]),
       new InMemoryMatchRepository(buildTournamentMatches()),
+      agenda(),
     );
 
     const result = await useCase.execute();
@@ -133,6 +149,7 @@ describe('GetChallengeVitesseJ3UseCase', () => {
         { id: 'f-1', name: 'Joueur F', teamId: 'lyon', teamName: 'Lyon', f: 'F' },
       ]),
       new InMemoryMatchRepository(buildTournamentMatches()),
+      agenda(),
     );
 
     const result = await useCase.execute();
@@ -151,6 +168,7 @@ describe('GetChallengeVitesseJ3UseCase', () => {
         { id: 'f-1', name: 'Joueur F', teamId: 'lyon', teamName: 'Lyon', f: 'F' },
       ]),
       new InMemoryMatchRepository(buildTournamentMatches()),
+      agenda(),
     );
 
     const result = await useCase.execute();

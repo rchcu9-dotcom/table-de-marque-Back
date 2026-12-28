@@ -825,3 +825,123 @@ model PresentationArticle {
 
   @@map("presentation_articles")
 }
+
+// Trace des saisies du challenge (lot « Saisie du challenge », Arch A1 de
+// docs/specs/challenge-saisie-j1-ateliers-gardiens.track.md), en ajout seul.
+// Le résultat retenu reste dans ta_joueurs ; cette table garde l'historique
+// (repassages) et l'état d'absence. Sans FK : ta_joueurs est purgé à la bascule.
+model ChallengeSaisie {
+  id          Int      @id @default(autoincrement())
+  editionId   Int      @map("edition_id")
+  taJoueurId  Int      @map("ta_joueur_id")
+  taEquipeId  Int      @map("ta_equipe_id")
+  // vitesse | tir | glisse | gardien_gammes | gardien_vitesse (+ ateliers J2 plus tard)
+  atelier     String   @db.VarChar(32)
+  // RESULTAT | ABSENT | PRESENT | ANNULATION
+  nature      String   @db.VarChar(16)
+  tempsMs     Int?     @map("temps_ms")
+  // JSON sérialisé (String et non Json, comme match_evenements.action_json).
+  detailsJson String?  @map("details_json") @db.Text
+  annuleId    Int?     @map("annule_id")
+  saisiPar    Int      @map("saisi_par")
+  saisiLe     DateTime @default(now()) @map("saisi_le") @db.DateTime(3)
+
+  @@index([editionId, taJoueurId, atelier, id], map: "idx_cs_joueur_atelier")
+  @@index([editionId, taEquipeId], map: "idx_cs_equipe")
+  @@map("challenge_saisies")
+}
+
+// Pénalités du challenge : colonnes insc_editions.challenge_penalite_porte_s / _but_s (NULL = 5 s),
+// volontairement ABSENTES du modèle InscEdition (lues en SQL brut avec repli) : sans la migration,
+// toute lecture d'édition Prisma échouerait.
+// État de passage d'une équipe au challenge J1 (feature 1, Arch A1). Sans ligne = « à venir ».
+// « En cours » est calculé (première équipe non terminée du fil), jamais stocké.
+model ChallengePassage {
+  editionId  Int       @map("edition_id")
+  taEquipeId Int       @map("ta_equipe_id")
+  appeleeAt  DateTime? @map("appelee_at") @db.DateTime(3)
+  termineeAt DateTime? @map("terminee_at") @db.DateTime(3)
+  updatedBy  Int?      @map("updated_by")
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@id([editionId, taEquipeId])
+  @@map("challenge_passages")
+}
+
+// Finales vitesse du J2 (feature 3, Arch A1) : qualifiés et quart attribué, figés à la première
+// course validée. discipline : 'vitesse_joueurs' (feature 4 : 'vitesse_gardiens'). Sans FK.
+model ChallengeFinaleTirage {
+  editionId      Int      @map("edition_id")
+  discipline     String   @db.VarChar(24)
+  taJoueurId     Int      @map("ta_joueur_id")
+  taEquipeId     Int      @map("ta_equipe_id")
+  rangJ1         Int      @map("rang_j1")
+  tempsJ1Ms      Int      @map("temps_j1_ms")
+  courseInitiale Int      @map("course_initiale")
+  figePar        Int      @map("fige_par")
+  figeLe         DateTime @default(now()) @map("fige_le") @db.DateTime(3)
+
+  @@id([editionId, discipline, taJoueurId])
+  @@map("challenge_finales_tirage")
+}
+
+// Une ligne par coureur d'une course validée ; aucune ligne = course non validée.
+// tour : QF | DF | F. place : NULL si abandon.
+model ChallengeFinaleArrivee {
+  editionId  Int      @map("edition_id")
+  discipline String   @db.VarChar(24)
+  tour       String   @db.VarChar(4)
+  numero     Int
+  taJoueurId Int      @map("ta_joueur_id")
+  couloir    Int
+  place      Int?
+  abandon    Boolean  @default(false)
+  valideePar Int      @map("validee_par")
+  valideeLe  DateTime @default(now()) @map("validee_le") @db.DateTime(3)
+
+  @@id([editionId, discipline, tour, numero, taJoueurId])
+  @@map("challenge_finales_arrivees")
+}
+
+// ===== MODULE NOTIFICATIONS (ADR-010) =====
+// Sans FK. Exclues du dump de saison et des copies de base entre environnements.
+
+// Une ligne par appareil : changer d'équipe remplace la ligne.
+model PushAbonnement {
+  empreinte  String   @id @db.Char(64)
+  endpoint   String   @db.Text
+  p256dh     String   @db.VarChar(120)
+  auth       String   @db.VarChar(40)
+  editionId  Int      @map("edition_id")
+  taEquipeId Int      @map("ta_equipe_id")
+  langue     String   @db.Char(2)
+  creeLe     DateTime @default(now()) @map("cree_le") @db.DateTime(3)
+  majLe      DateTime @default(now()) @updatedAt @map("maj_le") @db.DateTime(3)
+
+  @@index([editionId, taEquipeId], map: "idx_pa_equipe")
+  @@map("push_abonnements")
+}
+
+// File d'envoi et preuve d'unicité. type : VESTIAIRE | CHALLENGE_J1 ; activite : NUM_MATCH, 0 pour le challenge.
+// statut : EN_ATTENTE | EN_COURS | ENVOYE | ANNULE (jamais livré) | ECHEC.
+model PushEnvoi {
+  id          Int       @id @default(autoincrement())
+  empreinte   String    @db.Char(64)
+  editionId   Int       @map("edition_id")
+  taEquipeId  Int       @map("ta_equipe_id")
+  type        String    @db.VarChar(20)
+  activite    Int
+  appelAt     DateTime  @map("appel_at") @db.DateTime(3)
+  statut      String    @db.VarChar(12)
+  tentatives  Int       @default(0)
+  // Prochaine tentative, ou fin de la réservation si EN_COURS.
+  prochaineAt DateTime? @map("prochaine_at") @db.DateTime(3)
+  reservePar  String?   @map("reserve_par") @db.Char(36)
+  dernierCode String?   @map("dernier_code") @db.VarChar(20)
+  envoyeAt    DateTime? @map("envoye_at") @db.DateTime(3)
+
+  @@unique([empreinte, editionId, taEquipeId, type, activite], map: "uq_pe_unicite")
+  @@index([statut, prochaineAt], map: "idx_pe_file")
+  @@index([reservePar], map: "idx_pe_reserve")
+  @@map("push_envois")
+}

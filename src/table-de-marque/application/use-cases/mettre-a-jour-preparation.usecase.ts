@@ -7,6 +7,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { MatchStreamService } from '@/hooks/match-stream.service';
+import { NotifierAppel } from '@/notifications/domain/notifier-appel';
 import { MatchPreparation } from '../../domain/entities/match-preparation.entity';
 import { MatchLiveEtat } from '../../domain/enums/match-live-etat.enum';
 import {
@@ -37,6 +38,7 @@ export class MettreAJourPreparationUseCase {
     @Inject(MATCH_LIVE_REPOSITORY)
     private readonly matchLiveRepo: MatchLiveRepository,
     private readonly streamService: MatchStreamService,
+    private readonly notifier: NotifierAppel,
   ) {}
 
   async execute(
@@ -97,12 +99,35 @@ export class MettreAJourPreparationUseCase {
       ),
     );
 
+    // Dès l'enregistrement : une diffusion en échec ne doit pas empêcher la notification.
+    if (dto.equipe1Appelee === true && !current.equipe1AppeleeAt) {
+      this.signalerAppel(numMatch, equipes.equipeId1, now);
+    }
+    if (dto.equipe2Appelee === true && !current.equipe2AppeleeAt) {
+      this.signalerAppel(numMatch, equipes.equipeId2, now);
+    }
+
     const view = toPreparationView(saved, equipes);
     this.streamService.emit(
       { type: 'match-preparation', ...view, timestamp: Date.now() },
       { retain: false },
     );
     return view;
+  }
+
+  /** Nouvel appel seulement : un second clic garde l'heure du premier et ne notifie pas. */
+  private signalerAppel(
+    numMatch: number,
+    taEquipeId: number | null,
+    appelAt: Date,
+  ): void {
+    if (taEquipeId === null) return;
+    this.notifier.signaler({
+      type: 'VESTIAIRE',
+      activite: numMatch,
+      taEquipeId,
+      appelAt,
+    });
   }
 
   /**

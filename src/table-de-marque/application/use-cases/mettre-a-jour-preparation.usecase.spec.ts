@@ -29,13 +29,15 @@ function makeUseCase(
   const prepRepo = makeMatchPreparationRepo(opts.prepRepo);
   const liveRepo = makeMatchLiveRepo(opts.liveRepo);
   const streamService = makeStreamService();
+  const notifier = { signaler: jest.fn() };
   const useCase = new MettreAJourPreparationUseCase(
     prepRepo as any,
     liveRepo as any,
     streamService as any,
+    notifier,
   );
   const saved = (): MatchPreparation => prepRepo.upsert.mock.calls[0][0];
-  return { useCase, prepRepo, liveRepo, streamService, saved };
+  return { useCase, prepRepo, liveRepo, streamService, notifier, saved };
 }
 
 const avecLigne = (prep: MatchPreparation) => ({
@@ -277,6 +279,68 @@ describe('MettreAJourPreparationUseCase', () => {
         expect(streamService.emit).not.toHaveBeenCalled();
       },
     );
+  });
+
+  describe('notification de l’appel (ADR-010)', () => {
+    const appel = (taEquipeId: number) => ({
+      type: 'VESTIAIRE',
+      activite: 29,
+      taEquipeId,
+      appelAt: NOW,
+    });
+    const equipes = {
+      findEquipesDuMatch: jest
+        .fn()
+        .mockResolvedValue({ equipeId1: 10, equipeId2: 20 }),
+    };
+
+    it('nouvel appel : signalé une fois, après l’enregistrement', async () => {
+      const { useCase, notifier, prepRepo } = makeUseCase({ prepRepo: equipes });
+      await useCase.execute(29, { equipe1Appelee: true }, 7);
+      expect(notifier.signaler.mock.calls).toEqual([[appel(10)]]);
+      expect(prepRepo.upsert.mock.invocationCallOrder[0]).toBeLessThan(
+        notifier.signaler.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('les deux équipes en une requête : deux appels distincts', async () => {
+      const { useCase, notifier } = makeUseCase({ prepRepo: equipes });
+      await useCase.execute(29, { equipe1Appelee: true, equipe2Appelee: true }, 7);
+      expect(notifier.signaler.mock.calls).toEqual([[appel(10)], [appel(20)]]);
+    });
+
+    it.each([
+      ['second clic', { equipe1Appelee: true }],
+      ['annulation', { equipe1Appelee: false }],
+      ['autre case', { feuillesVerifiees: true }],
+    ])('%s : rien n’est signalé', async (_cas, dto) => {
+      const { useCase, notifier } = makeUseCase({
+        prepRepo: avecLigne(makeMatchPreparation({ equipe1AppeleeAt: APPEL_AT })),
+      });
+      await useCase.execute(29, dto, 7);
+      expect(notifier.signaler).not.toHaveBeenCalled();
+    });
+
+    it('diffusion SSE en échec après l’enregistrement : l’appel est quand même signalé (critère 12)', async () => {
+      const { useCase, notifier, streamService } = makeUseCase({ prepRepo: equipes });
+      streamService.emit.mockImplementation(() => {
+        throw new Error('flux coupé');
+      });
+      await expect(
+        useCase.execute(29, { equipe1Appelee: true }, 7),
+      ).rejects.toThrow('flux coupé');
+      expect(notifier.signaler.mock.calls).toEqual([[appel(10)]]);
+    });
+
+    it('enregistrement en échec : rien n’est signalé', async () => {
+      const { useCase, notifier } = makeUseCase({
+        prepRepo: { upsert: jest.fn().mockRejectedValue(new Error('panne')) },
+      });
+      await expect(
+        useCase.execute(29, { equipe1Appelee: true }, 7),
+      ).rejects.toThrow('panne');
+      expect(notifier.signaler).not.toHaveBeenCalled();
+    });
   });
 
   describe('diffusion SSE (critère 1)', () => {
