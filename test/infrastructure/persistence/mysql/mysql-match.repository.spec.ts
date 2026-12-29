@@ -304,6 +304,20 @@ describe('MySqlMatchRepository', () => {
       ).toEqual({ status: 'ongoing', scoreA: 2, scoreB: 3 });
     });
 
+    it.each([
+      [20, 'A'],
+      [21, 'B'],
+      [99, null],
+      [null, null],
+    ])('vainqueur aux tirs au but %s : côté %s', async (vainqueurTabEquipeId, cote) => {
+      matchLiveFindMany.mockResolvedValue([
+        { ...live('VALIDE'), score1Cache: 2, score2Cache: 2, vainqueurTabEquipeId },
+      ]);
+      const { repo } = buildRepo([matchRow({ EQUIPE_ID1: 20, EQUIPE_ID2: 21 })]);
+      const m = (await repo.findAll()).find((x) => x.id === '1');
+      expect(m?.vainqueurTab).toBe(cote);
+    });
+
     it('table match_live absente : repli sur TA_MATCHS', async () => {
       matchLiveFindMany.mockRejectedValue(
         Object.assign(new Error('The table `match_live` does not exist'), {

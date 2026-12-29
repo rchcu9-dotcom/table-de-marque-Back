@@ -211,8 +211,10 @@ export class GetJ3FinalSquaresUseCase {
     const scoreA = match.scoreA ?? 0;
     const scoreB = match.scoreB ?? 0;
     if (scoreA === scoreB) {
-      // Rule J3 finales: no draw, team A wins when equal.
-      return match.teamA;
+      // Égalité : seul le vainqueur aux tirs au but saisi à la validation compte.
+      if (match.vainqueurTab === 'A') return match.teamA;
+      if (match.vainqueurTab === 'B') return match.teamB;
+      return null;
     }
     return scoreA > scoreB ? match.teamA : match.teamB;
   }

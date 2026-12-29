@@ -141,6 +141,32 @@ describe('GetJ3FinalSquaresUseCase', () => {
     expect(squareI?.ranking[0].placeholder).toBe('En attente du résultat');
   });
 
+  it.each([
+    ['égalité, B vainqueur aux tirs au but', 'finished', 2, 2, 'B', 'Tours'],
+    ['égalité, A vainqueur aux tirs au but', 'finished', 2, 2, 'A', 'Champigny'],
+    ['égalité sans tirs au but : aucun vainqueur', 'finished', 2, 2, null, null],
+    ['victoire de B au score', 'finished', 1, 2, null, 'Tours'],
+    ['victoire de A au score', 'finished', 3, 2, null, 'Champigny'],
+    ['match non terminé', 'ongoing', 2, 2, null, null],
+  ] as const)(
+    'winnerTeamId : %s',
+    async (_cas, status, scoreA, scoreB, vainqueurTab, attendu) => {
+      equipeRepository.findClassementByPoule.mockResolvedValue(
+        classementFor('I', []),
+      );
+      const match = match5v5J3('semi-1', '2026-05-25T09:00:00.000Z', 'Champigny', 'Tours', status, scoreA, scoreB, 'I');
+      match.vainqueurTab = vainqueurTab;
+      matchRepository.findAll.mockResolvedValue([match]);
+
+      const result = await new GetJ3FinalSquaresUseCase(
+        equipeRepository,
+        matchRepository,
+      ).execute();
+
+      expect(result.carres[0].matches[0].winnerTeamId).toBe(attendu);
+    },
+  );
+
   it('ignores pending classement placeholder rows on J3 tournament squares', async () => {
     equipeRepository.findClassementByPoule
       .mockResolvedValueOnce(

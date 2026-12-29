@@ -236,7 +236,8 @@ export class MatchCacheService implements MatchRepository {
       (a.groupeId ?? null) === (b.groupeId ?? null) &&
       (a.groupeNom ?? null) === (b.groupeNom ?? null) &&
       (a.phaseId ?? null) === (b.phaseId ?? null) &&
-      (a.phaseNom ?? null) === (b.phaseNom ?? null)
+      (a.phaseNom ?? null) === (b.phaseNom ?? null) &&
+      (a.vainqueurTab ?? null) === (b.vainqueurTab ?? null)
     );
   }
 
@@ -275,6 +276,7 @@ export class MatchCacheService implements MatchRepository {
       m.groupeNom ?? null,
       m.phaseId ?? null,
       m.phaseNom ?? null,
+      m.vainqueurTab ?? null,
     );
   }
 
@@ -301,6 +303,7 @@ export class MatchCacheService implements MatchRepository {
       groupeNom: m.groupeNom ?? null,
       phaseId: m.phaseId ?? null,
       phaseNom: m.phaseNom ?? null,
+      vainqueurTab: m.vainqueurTab ?? null,
     }));
     return createHash('sha256').update(JSON.stringify(plain)).digest('hex');
   }

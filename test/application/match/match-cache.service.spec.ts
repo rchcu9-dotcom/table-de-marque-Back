@@ -178,4 +178,22 @@ describe('MatchCacheService', () => {
     expect(diff.updated).toContain('7');
     expect((await cache.findById('7'))?.groupeId).toBe(12);
   });
+
+  it('conserve et détecte le vainqueur aux tirs au but', async () => {
+    let vainqueurTab: Match['vainqueurTab'] = 'A';
+    const repo = {
+      findAll: async () => {
+        const m = new Match('68', now, 'Team A', 'Team B', 'finished', 2, 2);
+        m.vainqueurTab = vainqueurTab;
+        return [m];
+      },
+    } as unknown as MatchRepository;
+    const cache = new MatchCacheService(repo, new MatchStreamService());
+    await cache.refresh(true);
+    expect((await cache.findById('68'))?.vainqueurTab).toBe('A');
+
+    vainqueurTab = 'B';
+    expect((await cache.refresh()).updated).toContain('68');
+    expect((await cache.findById('68'))?.vainqueurTab).toBe('B');
+  });
 });

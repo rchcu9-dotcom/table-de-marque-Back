@@ -24,5 +24,7 @@ export class Match {
     public groupeNom: string | null = null,
     public phaseId: number | null = null,
     public phaseNom: string | null = null,
+    /** Côté vainqueur aux tirs au but, enregistré à la validation ; null sinon. */
+    public vainqueurTab: 'A' | 'B' | null = null,
   ) {}
 }

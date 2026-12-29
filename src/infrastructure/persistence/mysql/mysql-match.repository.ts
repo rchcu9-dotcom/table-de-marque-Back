@@ -28,7 +28,20 @@ type MatchLiveRow = {
   etat: string;
   score1Cache: number;
   score2Cache: number;
+  vainqueurTabEquipeId: number | null;
 };
+
+/** Côté du vainqueur aux tirs au but ; null s'il n'y en a pas ou s'il ne joue pas ce match. */
+function coteVainqueurTab(
+  row: TaMatchRow,
+  live: MatchLiveRow | null,
+): 'A' | 'B' | null {
+  const id = live?.vainqueurTabEquipeId;
+  if (id == null) return null;
+  if (id === row.EQUIPE_ID1) return 'A';
+  if (id === row.EQUIPE_ID2) return 'B';
+  return null;
+}
 
 @Injectable()
 export class MySqlMatchRepository implements MatchRepository {
@@ -163,6 +176,7 @@ export class MySqlMatchRepository implements MatchRepository {
         rattachement?.groupeNom ?? null,
         rattachement?.phaseId ?? null,
         rattachement?.phaseNom ?? null,
+        coteVainqueurTab(row, live),
       );
     });
 
@@ -216,6 +230,7 @@ export class MySqlMatchRepository implements MatchRepository {
             etat: true,
             score1Cache: true,
             score2Cache: true,
+            vainqueurTabEquipeId: true,
           },
         });
         return new Map<number, MatchLiveRow>(

@@ -25,7 +25,7 @@ import { Public } from '@/auth/decorators/public.decorator';
 import { Roles } from '@/auth/decorators/roles.decorator';
 import { assertApiWritable } from '@/infrastructure/http/read-only.util';
 
-type MatchResponse = Omit<Match, 'date'> & { date: string };
+type MatchResponse = Omit<Match, 'date' | 'vainqueurTab'> & { date: string };
 
 function toMatchResponse(match: Match): MatchResponse {
   return {
