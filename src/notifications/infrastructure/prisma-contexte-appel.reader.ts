@@ -1,6 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/infrastructure/persistence/mysql/prisma.service';
+import { heureParis } from '@/planning/domain/structure/heure-paris';
+import { heureEnvoiRepas } from '../domain/fenetre-repas';
 import type { ContexteAppel, EnvoiPush } from '../domain/types';
+import { PrismaButsReader } from './prisma-buts.reader';
+import { PrismaRepasReader } from './prisma-repas.reader';
+
+type EnvoiALire = Pick<
+  EnvoiPush,
+  'type' | 'activite' | 'taEquipeId' | 'editionId' | 'appelAt'
+>;
 
 type LigneMatch = {
   EQUIPE1: string;
@@ -12,19 +21,49 @@ type LigneMatch = {
 
 @Injectable()
 export class PrismaContexteAppelReader {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly repas: PrismaRepasReader,
+    private readonly buts: PrismaButsReader,
+  ) {}
 
-  /** Ce qu'il faut pour rédiger le message, ou null si l'appel a été annulé depuis. */
-  async lire(
-    appel: Pick<EnvoiPush, 'type' | 'activite' | 'taEquipeId' | 'editionId'>,
-  ): Promise<ContexteAppel | null> {
-    return appel.type === 'VESTIAIRE'
-      ? this.lireVestiaire(appel)
-      : this.lireChallenge(appel);
+  /** Ce qu'il faut pour rédiger le message, ou null si l'envoi n'a plus lieu d'être. */
+  async lire(envoi: EnvoiALire): Promise<ContexteAppel | null> {
+    switch (envoi.type) {
+      case 'VESTIAIRE':
+        return this.lireVestiaire(envoi);
+      case 'CHALLENGE_J1':
+        return this.lireChallenge(envoi);
+      case 'REPAS':
+        return this.lireRepas(envoi);
+      case 'BUT':
+        return this.buts.lireBut(envoi);
+    }
+  }
+
+  /** null si le repas a été supprimé, déplacé ou donné à une autre équipe. */
+  private async lireRepas(envoi: EnvoiALire): Promise<ContexteAppel | null> {
+    const { editionId, activite, taEquipeId, appelAt } = envoi;
+    const repas = await this.repas.lireRepas(editionId, activite);
+    if (
+      !repas ||
+      repas.taEquipeId !== taEquipeId ||
+      heureEnvoiRepas(repas.debut).getTime() !== appelAt.getTime()
+    ) {
+      return null;
+    }
+    return {
+      type: 'REPAS',
+      editionId,
+      activite,
+      taEquipeId,
+      equipeNom: repas.equipeNom,
+      heure: heureParis(repas.debut),
+    };
   }
 
   private async lireVestiaire(
-    appel: Pick<EnvoiPush, 'type' | 'activite' | 'taEquipeId' | 'editionId'>,
+    appel: EnvoiALire,
   ): Promise<ContexteAppel | null> {
     const [preparation, matchs] = await Promise.all([
       this.prisma.matchPreparation.findUnique({
@@ -51,7 +90,7 @@ export class PrismaContexteAppelReader {
     const adversaireConnu =
       (estEquipe1 ? match.EQUIPE_ID2 : match.EQUIPE_ID1) !== null;
     return {
-      type: appel.type,
+      type: 'VESTIAIRE',
       editionId: appel.editionId,
       activite: appel.activite,
       taEquipeId: appel.taEquipeId,
@@ -68,7 +107,7 @@ export class PrismaContexteAppelReader {
   }
 
   private async lireChallenge(
-    appel: Pick<EnvoiPush, 'type' | 'activite' | 'taEquipeId' | 'editionId'>,
+    appel: EnvoiALire,
   ): Promise<ContexteAppel | null> {
     const equipe = await this.prisma.taEquipe.findUnique({
       where: { id: appel.taEquipeId },
@@ -76,7 +115,7 @@ export class PrismaContexteAppelReader {
     });
     if (!equipe) return null;
     return {
-      type: appel.type,
+      type: 'CHALLENGE_J1',
       editionId: appel.editionId,
       activite: appel.activite,
       taEquipeId: appel.taEquipeId,

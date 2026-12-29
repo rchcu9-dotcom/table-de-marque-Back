@@ -141,6 +141,12 @@ export function estActiviteChallenge(
   return sansAccents(label).toLowerCase().includes('challenge');
 }
 
+/** Activité « repas » : libellé contenant « repas », sans casse ni accents. */
+export function estActiviteRepas(label: string | null | undefined): boolean {
+  if (!label) return false;
+  return sansAccents(label).toLowerCase().includes('repas');
+}
+
 /** Règle de stockage TA_MATCHS inchangée : NUM_MATCH > 100 → 3v3. */
 export function competitionDeNumMatch(numMatch: number): TypeCompetition {
   return numMatch > 100 ? '3v3' : '5v5';

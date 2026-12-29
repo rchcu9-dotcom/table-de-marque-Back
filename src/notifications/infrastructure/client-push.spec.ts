@@ -25,6 +25,17 @@ describe('ClientPush', () => {
     );
   });
 
+  it('connexions séparées : les annonces ne prennent pas celles des appels', async () => {
+    envoi.mockResolvedValue({ statusCode: 201, body: '', headers: {} });
+    const client = new ClientPush();
+    for (const voie of ['APPELS', 'ANNONCES', 'APPELS'] as const) {
+      await client.envoyer(VAPID, appareil, '{}', 540, voie);
+    }
+    const [appel, annonce, second] = envoi.mock.calls.map(([, , options]) => options!.agent);
+    expect(annonce).not.toBe(appel);
+    expect(second).toBe(appel);
+  });
+
   it.each([
     ['refus HTTP', { statusCode: 410, headers: {}, endpoint: 'secret' }, { statut: 410, retryAfter: undefined }],
     ['Retry-After', { statusCode: 429, headers: { 'retry-after': '30' } }, { statut: 429, retryAfter: '30' }],

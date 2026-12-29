@@ -16,11 +16,13 @@ import { PrismaEvenementsRepository } from '../../src/evenements/infrastructure/
 import { PrismaPlanningMatchWriter } from '../../src/planning/infrastructure/persistence/prisma-planning-match-writer.repository';
 import { evenementBut } from '../../src/table-de-marque/application/services/evenements-journal';
 import { MatchLiveEtatService } from '../../src/table-de-marque/application/services/match-live-etat.service';
+import { AjouterButUseCase } from '../../src/table-de-marque/application/use-cases/ajouter-but.usecase';
 import { AnnoncerMatchUseCase } from '../../src/table-de-marque/application/use-cases/annoncer-match.usecase';
 import { DemarrerMatchUseCase } from '../../src/table-de-marque/application/use-cases/demarrer-match.usecase';
 import { PauserMatchUseCase } from '../../src/table-de-marque/application/use-cases/pauser-match.usecase';
 import { SupprimerButUseCase } from '../../src/table-de-marque/application/use-cases/supprimer-but.usecase';
 import { TerminerMatchUseCase } from '../../src/table-de-marque/application/use-cases/terminer-match.usecase';
+import { PrismaMatchLiveRepository } from '../../src/table-de-marque/infrastructure/persistence/prisma-match-live.repository';
 import { PrismaTransactionMatch } from '../../src/table-de-marque/infrastructure/persistence/prisma-transaction-match';
 import { ResultatTransactionRepository } from '../../src/table-de-marque/validation/infrastructure/resultat-transaction.repository';
 
@@ -125,6 +127,51 @@ runMain(async () => {
     const apres = { ...(await compter()), live: await prisma.matchLive.findUnique(ou) };
     check('critère 2 : journal en échec, but et score annulés', panne && JSON.stringify(avant) === JSON.stringify(apres));
 
+    console.log('\nSaisie chrono en marche :');
+    // Règles et contrôles neutralisés (pas de feuille de match) : seuls l'état et le verrou comptent ici.
+    const ajouterBut = new AjouterButUseCase(
+      new PrismaMatchLiveRepository(p),
+      stream,
+      { getRegles: async () => ({}) } as any,
+      { verifierBut: async () => undefined } as any,
+      transaction,
+      { signaler: () => undefined } as any,
+    );
+    const dto = { equipeId: 1, buteurId: joueur.id, tempsJeuSecondes: 3 };
+    const reprise = await new DemarrerMatchUseCase(transaction, etats, stream).execute(NUM);
+    await pause(1_300);
+    await ajouterBut.execute(NUM, dto);
+    const pendant = (await prisma.matchLive.findUnique(ou))!;
+    check(
+      'but saisi chrono en marche : état et chrono intacts',
+      pendant.etat === 'EN_COURS' &&
+        pendant.chronoEnCours &&
+        pendant.tempsEcouleSecondes === reprise.tempsEcouleSecondes &&
+        pendant.chronoDerniereMajAt?.getTime() === reprise.chronoDerniereMajAt?.getTime(),
+      pendant,
+    );
+    const ensemble = await Promise.allSettled([
+      ajouterBut.execute(NUM, dto),
+      new PauserMatchUseCase(transaction, etats, stream).execute(NUM),
+      ajouterBut.execute(NUM, dto),
+    ]);
+    const final = (await prisma.matchLive.findUnique(ou))!;
+    check(
+      'deux buts et une pause simultanés : tous réussissent, chrono arrêté',
+      ensemble.every((r) => r.status === 'fulfilled') &&
+        final.etat === 'EN_PAUSE' &&
+        !final.chronoEnCours &&
+        final.tempsEcouleSecondes >= 3 &&
+        (await prisma.matchBut.count(ou)) === 3,
+      { ensemble, final },
+    );
+    const enMarche = (await evenements()).filter((l) => l.type === 'BUT_AJOUTE');
+    check(
+      'ces trois buts ont une heure réelle (CHRONO)',
+      enMarche.length === 3 && enMarche.every((l) => l.precisionHeure === 'CHRONO'),
+      enMarche,
+    );
+
     console.log('\nHeure réelle, validation, réouverture :');
     const but = await transaction.executer(NUM, async (ctx) => {
       const cree = await ctx.buts.create({ numMatch: NUM, equipeId: 1, buteurId: joueur.id, tempsJeuSecondes: 1 });
@@ -143,14 +190,17 @@ runMain(async () => {
 
     const lignes = await evenements();
     const types = lignes.map((l) => l.type);
+    // Positions 5 à 7 : les trois actions simultanées, dans un ordre quelconque.
+    types.splice(5, 3, ...types.slice(5, 8).sort());
     check(
       'un événement par action réussie, dans l’ordre',
       types.join() ===
-        'MATCH_ANNONCE,CHRONO_DEMARRE,CHRONO_ARRETE,BUT_AJOUTE,BUT_SUPPRIME,MATCH_TERMINE,RESULTAT_VALIDE,RESULTAT_ROUVERT',
+        'MATCH_ANNONCE,CHRONO_DEMARRE,CHRONO_ARRETE,CHRONO_DEMARRE,BUT_AJOUTE,' +
+          'BUT_AJOUTE,BUT_AJOUTE,CHRONO_ARRETE,BUT_AJOUTE,BUT_SUPPRIME,MATCH_TERMINE,RESULTAT_VALIDE,RESULTAT_ROUVERT',
       types,
     );
     const depart = lignes.find((l) => l.type === 'CHRONO_DEMARRE')!;
-    const ajout = lignes.find((l) => l.type === 'BUT_AJOUTE')!;
+    const ajout = lignes.find((l) => l.type === 'BUT_AJOUTE' && l.tempsJeuSecondes === 1)!;
     check(
       'but à 1 s de jeu : daté 1 s après le démarrage (CHRONO)',
       ajout.precisionHeure === 'CHRONO' && ajout.survenuAt.getTime() - depart.survenuAt.getTime() === 1_000,

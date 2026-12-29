@@ -98,13 +98,13 @@ describe('AjouterPenaliteUseCase', () => {
     );
   });
 
-  it('TERMINE : autorisé', async () => {
-    const { useCase, matchPenaliteRepo } = makeUseCase(MatchLiveEtat.TERMINE);
+  it.each([MatchLiveEtat.EN_COURS, MatchLiveEtat.TERMINE])('%s : autorisé', async (etat) => {
+    const { useCase, matchPenaliteRepo } = makeUseCase(etat);
     await useCase.execute(1, DTO);
     expect(matchPenaliteRepo.create).toHaveBeenCalled();
   });
 
-  it.each([MatchLiveEtat.EN_COURS, MatchLiveEtat.ANNONCE, MatchLiveEtat.PLANIFIE])('%s → 409', async (etat) => {
+  it.each([MatchLiveEtat.PLANIFIE, MatchLiveEtat.ANNONCE, MatchLiveEtat.VALIDE])('%s → 409', async (etat) => {
     const { useCase, matchPenaliteRepo } = makeUseCase(etat);
     await expect(useCase.execute(1, DTO)).rejects.toThrow(ConflictException);
     expect(matchPenaliteRepo.create).not.toHaveBeenCalled();

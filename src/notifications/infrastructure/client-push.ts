@@ -2,14 +2,18 @@ import { Injectable } from '@nestjs/common';
 import { Agent } from 'https';
 import webpush from 'web-push';
 import type { ReponsePush } from '../domain/resultat-push';
-import type { AbonnementPush } from '../domain/types';
+import type { AbonnementPush, Voie } from '../domain/types';
 import type { ClesVapid } from './push.config';
 
 /** Inactivité réseau : seule durée que mesure l'option `timeout` de web-push. */
 const INACTIVITE_MS = 5_000;
 /** Durée totale d'un envoi. Doit rester inférieure à la réservation (30 s). */
 export const DELAI_TOTAL_MS = 10_000;
+/** Par voie et par service push. */
 const CONNEXIONS_MAX = 50;
+
+const creerAgent = () =>
+  new Agent({ keepAlive: true, maxSockets: CONNEXIONS_MAX });
 
 /**
  * Seul fichier qui connaît web-push. Version figée en 3.6.7 : la 4.x est en ESM seul (ADR-010).
@@ -17,10 +21,11 @@ const CONNEXIONS_MAX = 50;
  */
 @Injectable()
 export class ClientPush {
-  private readonly agent = new Agent({
-    keepAlive: true,
-    maxSockets: CONNEXIONS_MAX,
-  });
+  /** Un par voie : les annonces ne prennent pas les connexions des appels. */
+  private readonly agents: Record<Voie, Agent> = {
+    APPELS: creerAgent(),
+    ANNONCES: creerAgent(),
+  };
 
   /** Ne lève jamais. */
   async envoyer(
@@ -28,6 +33,7 @@ export class ClientPush {
     abonnement: AbonnementPush,
     corps: string,
     ttlSecondes: number,
+    voie: Voie = 'APPELS',
   ): Promise<ReponsePush> {
     let minuterie: NodeJS.Timeout | undefined;
     const delai = new Promise<ReponsePush>((resolve) => {
@@ -48,7 +54,7 @@ export class ClientPush {
           TTL: ttlSecondes,
           urgency: 'high',
           timeout: INACTIVITE_MS,
-          agent: this.agent,
+          agent: this.agents[voie],
         },
       )
       .then(

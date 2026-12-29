@@ -25,6 +25,7 @@ import { MIGRATIONS_DIR } from './verify-schema';
 const EDITION = 1;
 /** Temps de réponse simulé d'un service push, proche du réel. */
 const LATENCE_PUSH_MS = 300;
+const DUREE_BUT_LENT_MS = 6_000;
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 runMain(async () => {
@@ -66,6 +67,7 @@ runMain(async () => {
     let annule = false;
     /** Un appareil sur quatre répond en 8 s. */
     let lents = false;
+    let butsLents = false;
     let pannesLecture = 0;
     const etat = { actif: () => Promise.resolve({ editionId: EDITION, vapid: { subject: '', ...cles } }) };
     const contextes = {
@@ -73,8 +75,9 @@ runMain(async () => {
         pannesLecture-- > 0 ? Promise.reject(new Error('panne simulée')) : Promise.resolve(annule ? null : { ...e, equipeNom: 'Smoke' }),
     };
     const client = {
-      envoyer: async (_v: unknown, a: AbonnementPush) => {
+      envoyer: async (_v: unknown, a: AbonnementPush, _corps: string, _ttl: number, voie: string) => {
         recus.push(a.empreinte);
+        if (butsLents && voie === 'ANNONCES') await pause(DUREE_BUT_LENT_MS);
         await pause(lents && Number(a.empreinte) % 4 === 0 ? 8_000 : LATENCE_PUSH_MS);
         return reponses.get(a.empreinte) ?? { statut: 201 };
       },
@@ -138,6 +141,41 @@ runMain(async () => {
     await envois.purger(null);
     await abonnements.purger(null);
 
+    console.log('\nAnnonce répétée (repas), selon l’état de l’envoi :');
+    // Heures à la milliseconde, comme en base.
+    const midi = new Date(Date.now() - 60_000);
+    const treize = new Date(Date.now() - 30_000);
+    const plusTard = new Date(Date.now() + 60_000);
+    const statutsRepas = ['EN_ATTENTE', 'ENVOYE', 'ECHEC', 'ANNULE', 'EN_COURS'];
+    const annoncer = (appelAt: Date) => envois.annoncer(EDITION, { type: 'REPAS', activite: 70, taEquipeIds: [70, 71], appelAt });
+    const parStatut = new Map<string, string>();
+    for (const [i, statut] of statutsRepas.entries()) parStatut.set(await abonner(7000 + i, 70 + (i % 2)), statut);
+    await abonner(7100, 72);
+    await annoncer(midi);
+    check('un envoi par abonné des deux équipes, aucun pour une autre', (await prisma.pushEnvoi.count()) === statutsRepas.length);
+    /** Lignes relancées par une nouvelle annonce à cette heure, en repartant d'une annonce à midi. */
+    const relances = async (appelAt: Date) => {
+      for (const [empreinte, statut] of parStatut) {
+        await prisma.pushEnvoi.updateMany({ where: { empreinte }, data: { statut, tentatives: 3, prochaineAt: plusTard, appelAt: midi } });
+      }
+      await annoncer(appelAt);
+      const lignes = await prisma.pushEnvoi.findMany();
+      const relancee = (l: (typeof lignes)[number]) =>
+        l.statut === 'EN_ATTENTE' && l.tentatives === 0 && l.appelAt.getTime() === appelAt.getTime() && l.prochaineAt!.getTime() === appelAt.getTime();
+      const intacte = (l: (typeof lignes)[number]) =>
+        l.statut === parStatut.get(l.empreinte) && l.tentatives === 3 && l.appelAt.getTime() === midi.getTime();
+      const partielles = lignes.filter((l) => !relancee(l) && !intacte(l)).length;
+      return [...lignes.filter(relancee).map((l) => parStatut.get(l.empreinte)), ...Array<string>(partielles).fill('PARTIELLE')].sort().join();
+    };
+    const memeHeure = await relances(midi);
+    check('même heure : seule l’annonce annulée est relancée', memeHeure === 'ANNULE', memeHeure);
+    const autreHeure = await relances(treize);
+    check('repas déplacé : tout est relancé, sauf un envoi en cours', autreHeure === 'ANNULE,ECHEC,ENVOYE,EN_ATTENTE', autreHeure);
+    check('la voie des appels ne réserve jamais une annonce', (await envois.reserver('jeton-r', new Date(), plusTard, 50, 'APPELS')).length === 0);
+    check('la voie des annonces les réserve', (await envois.reserver('jeton-r', new Date(), plusTard, 50, 'ANNONCES')).length === 4);
+    await envois.purger(null);
+    await abonnements.purger(null);
+
     console.log('\n200 abonnés, une seule instance, service push dégradé :');
     const abonner200 = () => prisma.pushAbonnement.createMany({
       data: Array.from({ length: 200 }, (_, i) => ({
@@ -161,7 +199,28 @@ runMain(async () => {
     await envois.creer(EDITION, appel(1, 61));
     await vider(61, 20_000, seule);
     check('panne juste après la réservation : 200 envois, un seul par appareil', uniques() && (await statuts(61)).ENVOYE === 200, await statuts(61));
+
+    recus.length = 0;
+    // Le service push ne répond pas aux buts : leurs lots restent occupés pendant l'appel.
+    await envois.annoncer(EDITION, { type: 'BUT', activite: 62, taEquipeIds: [1], appelAt: new Date() });
+    butsLents = true;
+    seule[0].declencher('ANNONCES');
+    await pause(500);
+    const butsPartis = recus.length;
+    recus.length = 0;
+    const debutAppel = Date.now();
+    await envois.creer(EDITION, appel(1, 63));
+    await vider(63, 15_000, seule);
+    const dureeAppel = Date.now() - debutAppel;
+    check(
+      `appel pendant l’envoi de buts : 200 envoyés en moins de 10 s (mesuré : ${dureeAppel} ms)`,
+      butsPartis > 0 && uniques() && (await statuts(63)).ENVOYE === 200 && (await statuts(62)).EN_COURS > 0 && dureeAppel < 10_000,
+      [butsPartis, recus.length, await statuts(62), await statuts(63)],
+    );
     seule[0].onModuleDestroy();
+    butsLents = false;
+    // Laisser finir les lots de buts en vol avant de vider les tables.
+    await pause(DUREE_BUT_LENT_MS);
     await envois.purger(null);
     recus.length = 0;
 
@@ -223,7 +282,7 @@ runMain(async () => {
     console.log('\nRéservation et suppressions :');
     await envois.creer(EDITION, appel(1, 7));
     const jusqua = new Date(Date.now() + 30_000);
-    const [a, b] = await Promise.all(['jeton-a', 'jeton-b'].map((j) => envois.reserver(j, new Date(), jusqua, 50)));
+    const [a, b] = await Promise.all(['jeton-a', 'jeton-b'].map((j) => envois.reserver(j, new Date(), jusqua, 50, 'APPELS')));
     const ids = [...a, ...b].map((r) => r.envoi.id);
     check('deux réservations : jamais le même envoi', ids.length === 100 && new Set(ids).size === 100, ids.length);
     await envois.conclure('jeton-b', a.map((r) => r.envoi.id), { statut: 'ECHEC', code: 'x' });

@@ -110,6 +110,39 @@ describe('JournalEvenementsFactory', () => {
     expect(ligne.survenuAt).toEqual(ligne.enregistreAt);
   });
 
+  it('saisie chrono en marche : but daté dans la période en cours, puis correction après l’arrêt', async () => {
+    jest.useFakeTimers({ now: a(360) });
+    try {
+      const { prisma, lignes } = makePrismaMemoire([CHRONO[0]]);
+      const journal = new JournalEvenementsFactory().sur(prisma as any);
+      await journal.enregistrer(but('BUT_AJOUTE'));
+      await journal.enregistrer({
+        type: 'CHRONO_ARRETE',
+        numMatch: 12,
+        score,
+        survenuAt: a(360),
+        tempsJeuSecondes: 360,
+      });
+      await journal.enregistrer(but('BUT_MODIFIE', { buteurId: 102 }));
+      await journal.enregistrer(but('BUT_AJOUTE', { tempsJeuSecondes: 361 }));
+
+      const [, ajout, arret, correction, tropTard] = lignes;
+      expect(ajout).toMatchObject({
+        survenuAt: a(298),
+        precisionHeure: 'CHRONO',
+        enregistreAt: a(360),
+      });
+      expect(ajout.id).toBeLessThan(arret.id);
+      expect(correction).toMatchObject({
+        survenuAt: a(298),
+        precisionHeure: 'CHRONO',
+      });
+      expect(tropTard.precisionHeure).toBe('SAISIE');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('pénalité : type et durée, sans passeurs', async () => {
     const [ligne] = await enregistrer({
       type: 'PENALITE_AJOUTEE',

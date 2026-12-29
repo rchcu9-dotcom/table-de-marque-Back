@@ -31,7 +31,7 @@ correction ajoute un événement. Deux façons de les recevoir, avec **le même 
 | `id` | Entier croissant, jamais réutilisé. Il peut y avoir des trous |
 | `survenuAt` | Heure réelle de l'action : **celle à utiliser pour couper la vidéo** |
 | `precision` | Fiabilité de `survenuAt`, voir plus bas |
-| `enregistreAt` | Heure d'enregistrement, souvent plusieurs minutes après un but |
+| `enregistreAt` | Heure d'enregistrement, de quelques secondes à plusieurs minutes après un but |
 | `tempsJeuSecondes` | Temps au chrono, ou `null` |
 | `score` | Score **après** l'événement |
 | `action` | Détail du but ou de la pénalité, sinon `null` |
@@ -69,8 +69,11 @@ aucun nom ni identifiant de joueur n'est transmis.
 | Valeur | Sens | Couper dessus ? |
 |---|---|---|
 | `DIRECT` | geste de l'opérateur sur le chrono ou le match | oui |
-| `CHRONO` | calculée à partir du temps de jeu et de l'historique du chrono | oui |
+| `CHRONO` | calculée à partir du temps de jeu et de l'historique du chrono, période en cours comprise | oui |
 | `SAISIE` | calcul impossible : `survenuAt` = `enregistreAt` | **non** |
+
+Un but ou une pénalité se saisit chrono en marche ou arrêté : l'événement peut donc arriver **avant** le
+`CHRONO_ARRETE` de sa période. Un temps supérieur au chrono courant donne `SAISIE`.
 
 Le chrono est à la seconde et dépend du geste de l'opérateur : **garder quelques secondes de marge** autour de
 l'action. L'heure est celle du serveur : caler les caméras dessus, par exemple sur le premier `CHRONO_DEMARRE`.

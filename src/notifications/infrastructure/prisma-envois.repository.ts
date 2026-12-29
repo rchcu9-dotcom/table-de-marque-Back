@@ -2,13 +2,17 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@/infrastructure/persistence/mysql/prisma.service';
 import { CODES_JAMAIS_LIVRE, REFUS_HTTP } from '../domain/resultat-push';
-import type {
+import {
   AbonnementPush,
+  Annonce,
   Appel,
   EnvoiPush,
   Langue,
   StatutEnvoiPush,
   TypeAppel,
+  TypeEnvoi,
+  TYPES_PAR_VOIE,
+  Voie,
 } from '../domain/types';
 
 export type EnvoiReserve = {
@@ -33,6 +37,15 @@ const RELANCABLE = Prisma.sql`(
     push_envois.dernier_code IN (${Prisma.join([...CODES_JAMAIS_LIVRE])})
     OR push_envois.dernier_code REGEXP ${REFUS_HTTP}
   ))
+)`;
+
+/**
+ * Annonce existante à relancer : annulée avant l'envoi, ou prévue à une autre heure (repas déplacé).
+ * Une annonce déjà traitée pour cette heure ne l'est jamais.
+ */
+const A_REANNONCER = Prisma.sql`(
+  push_envois.statut = 'ANNULE'
+  OR (push_envois.statut <> 'EN_COURS' AND push_envois.appel_at <> VALUES(appel_at))
 )`;
 
 @Injectable()
@@ -62,6 +75,28 @@ export class PrismaEnvoisRepository {
     `;
   }
 
+  /**
+   * Un envoi par appareil abonné à l'une des équipes. Répétable : contrairement à `creer`, un envoi en
+   * attente garde son calendrier et un échec n'est pas relancé. MariaDB évalue les affectations dans
+   * l'ordre : `appel_at` est modifié en DERNIER, car la condition le lit.
+   */
+  async annoncer(editionId: number, annonce: Annonce): Promise<void> {
+    const { type, activite, taEquipeIds, appelAt } = annonce;
+    if (taEquipeIds.length === 0) return;
+    await this.prisma.$executeRaw`
+      INSERT INTO push_envois
+        (empreinte, edition_id, ta_equipe_id, type, activite, appel_at, statut, tentatives, prochaine_at)
+      SELECT a.empreinte, a.edition_id, a.ta_equipe_id, ${type}, ${activite}, ${appelAt}, 'EN_ATTENTE', 0, ${appelAt}
+        FROM push_abonnements a
+       WHERE a.edition_id = ${editionId} AND a.ta_equipe_id IN (${Prisma.join(taEquipeIds)})
+      ON DUPLICATE KEY UPDATE
+        tentatives   = IF(${A_REANNONCER}, 0, push_envois.tentatives),
+        prochaine_at = IF(${A_REANNONCER}, VALUES(prochaine_at), push_envois.prochaine_at),
+        statut       = IF(${A_REANNONCER}, 'EN_ATTENTE', push_envois.statut),
+        appel_at     = IF(push_envois.statut = 'EN_COURS', push_envois.appel_at, VALUES(appel_at))
+    `;
+  }
+
   /** Envois restés en cours après un arrêt brutal : résultat inconnu, on n'insiste pas. */
   async abandonnerInterrompus(maintenant: Date): Promise<number> {
     const { count } = await this.prisma.pushEnvoi.updateMany({
@@ -76,18 +111,20 @@ export class PrismaEnvoisRepository {
     return count;
   }
 
-  /** Réserve les envois dus et les renvoie. Deux instances n'obtiennent jamais les mêmes. */
+  /** Réserve les envois dus d'une voie et les renvoie. Deux instances n'obtiennent jamais les mêmes. */
   async reserver(
     jeton: string,
     maintenant: Date,
     jusqua: Date,
     limite: number,
+    voie: Voie,
   ): Promise<EnvoiReserve[]> {
     const nb = await this.prisma.$executeRaw`
       UPDATE push_envois
          SET statut = 'EN_COURS', reserve_par = ${jeton}, prochaine_at = ${jusqua},
              tentatives = tentatives + 1
        WHERE statut = 'EN_ATTENTE' AND prochaine_at <= ${maintenant}
+         AND type IN (${Prisma.join([...TYPES_PAR_VOIE[voie]])})
        ORDER BY tentatives, id
        LIMIT ${limite}
     `;
@@ -102,7 +139,7 @@ export class PrismaEnvoisRepository {
     return lignes.map((l) => {
       const a = parEmpreinte.get(l.empreinte);
       return {
-        envoi: { ...l, type: l.type as TypeAppel },
+        envoi: { ...l, type: l.type as TypeEnvoi },
         // Appareil passé à une autre équipe entre-temps : plus concerné par cet appel.
         abonnement:
           a && a.taEquipeId === l.taEquipeId && a.editionId === l.editionId
@@ -144,9 +181,9 @@ export class PrismaEnvoisRepository {
     });
   }
 
-  async prochaineEcheance(): Promise<Date | null> {
+  async prochaineEcheance(voie: Voie): Promise<Date | null> {
     const ligne = await this.prisma.pushEnvoi.findFirst({
-      where: { statut: EN_ATTENTE },
+      where: { statut: EN_ATTENTE, type: { in: [...TYPES_PAR_VOIE[voie]] } },
       orderBy: { prochaineAt: 'asc' },
       select: { prochaineAt: true },
     });

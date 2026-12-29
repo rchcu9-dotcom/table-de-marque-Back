@@ -76,7 +76,7 @@ export class JournalEvenementsFactory {
     const { tempsJeuSecondes } = 'but' in e ? e.but : e.penalite;
     return {
       ...calculerHeureReelle(
-        construireSegments(points),
+        construireSegments(points, enregistreAt),
         tempsJeuSecondes,
         enregistreAt,
       ),

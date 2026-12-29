@@ -61,8 +61,14 @@ describe('ModifierPenaliteUseCase', () => {
     expect(matchPenaliteRepo.update).toHaveBeenCalledWith(8, expect.objectContaining({ dureeSecondes: 150 }));
   });
 
-  it('EN_COURS → 409', async () => {
+  it('EN_COURS : correction autorisée', async () => {
     const { useCase, matchPenaliteRepo } = makeUseCase(MatchLiveEtat.EN_COURS);
+    await useCase.execute(1, 8, DTO);
+    expect(matchPenaliteRepo.update).toHaveBeenCalled();
+  });
+
+  it.each([MatchLiveEtat.ANNONCE, MatchLiveEtat.VALIDE])('%s → 409', async (etat) => {
+    const { useCase, matchPenaliteRepo } = makeUseCase(etat);
     await expect(useCase.execute(1, 8, DTO)).rejects.toThrow(ConflictException);
     expect(matchPenaliteRepo.update).not.toHaveBeenCalled();
   });

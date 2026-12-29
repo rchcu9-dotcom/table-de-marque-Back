@@ -5,7 +5,6 @@ import {
 } from '@nestjs/common';
 import { AjouterButUseCase } from './ajouter-but.usecase';
 import { MatchLiveEtat } from '../../domain/enums/match-live-etat.enum';
-import { MESSAGE_SAISIE_CHRONO } from '../services/saisie-autorisee';
 import {
   makeControleService,
   makeMatchButRepo,
@@ -38,14 +37,17 @@ function makeUseCase(
   const matchButRepo = makeMatchButRepo();
   const streamService = makeStreamService();
   const regles = makeReglesService();
+  const journal = { enregistrer: jest.fn().mockResolvedValue(undefined) };
+  const notifier = { signaler: jest.fn() };
   const useCase = new AjouterButUseCase(
     matchLiveRepo as any,
     streamService as any,
     regles as any,
     controle as any,
-    makeTransactionMatch({ matchLive: matchLiveRepo, buts: matchButRepo }),
+    makeTransactionMatch({ matchLive: matchLiveRepo, buts: matchButRepo, journal }),
+    notifier,
   );
-  return { useCase, matchLiveRepo, matchButRepo, streamService, regles, controle };
+  return { useCase, matchLiveRepo, matchButRepo, streamService, regles, controle, notifier, journal };
 }
 
 describe('AjouterButUseCase', () => {
@@ -71,27 +73,22 @@ describe('AjouterButUseCase', () => {
     );
   });
 
-  it('TERMINE (non validé) : saisie autorisée', async () => {
-    const { useCase, matchButRepo } = makeUseCase(MatchLiveEtat.TERMINE);
+  it.each([MatchLiveEtat.EN_COURS, MatchLiveEtat.TERMINE])('%s : saisie autorisée', async (etat) => {
+    const { useCase, matchButRepo } = makeUseCase(etat);
     await useCase.execute(1, DTO);
     expect(matchButRepo.create).toHaveBeenCalled();
   });
 
-  it('critère 1 : EN_COURS → 409 avec le message « Chrono en marche », rien n’est écrit', async () => {
-    const { useCase, matchButRepo, controle } = makeUseCase(MatchLiveEtat.EN_COURS);
-
-    const erreur = await useCase.execute(1, DTO).catch((e) => e);
-
-    expect(erreur).toBeInstanceOf(ConflictException);
-    expect(erreur.message).toBe(MESSAGE_SAISIE_CHRONO);
-    expect(controle.verifierBut).not.toHaveBeenCalled();
-    expect(matchButRepo.create).not.toHaveBeenCalled();
-  });
-
-  it.each([MatchLiveEtat.PLANIFIE, MatchLiveEtat.ANNONCE])('%s → 409', async (etat) => {
-    const { useCase } = makeUseCase(etat);
-    await expect(useCase.execute(1, DTO)).rejects.toThrow(ConflictException);
-  });
+  it.each([MatchLiveEtat.PLANIFIE, MatchLiveEtat.ANNONCE, MatchLiveEtat.VALIDE])(
+    '%s → 409, rien n’est contrôlé, écrit ni notifié',
+    async (etat) => {
+      const { useCase, matchButRepo, controle, notifier } = makeUseCase(etat);
+      await expect(useCase.execute(1, DTO)).rejects.toThrow(ConflictException);
+      expect(controle.verifierBut).not.toHaveBeenCalled();
+      expect(matchButRepo.create).not.toHaveBeenCalled();
+      expect(notifier.signaler).not.toHaveBeenCalled();
+    },
+  );
 
   it('sans MatchLive → 404', async () => {
     const { useCase } = makeUseCase(null);
@@ -102,10 +99,37 @@ describe('AjouterButUseCase', () => {
     const controle = makeControleService({
       verifierBut: jest.fn().mockRejectedValue(new UnprocessableEntityException({ code: 'JOUEUR_HORS_FEUILLE' })),
     });
-    const { useCase, matchButRepo, streamService } = makeUseCase(MatchLiveEtat.EN_PAUSE, controle);
+    const { useCase, matchButRepo, streamService, notifier } = makeUseCase(MatchLiveEtat.EN_PAUSE, controle);
 
     await expect(useCase.execute(1, DTO)).rejects.toThrow(UnprocessableEntityException);
     expect(matchButRepo.create).not.toHaveBeenCalled();
     expect(streamService.emit).not.toHaveBeenCalled();
+    expect(notifier.signaler).not.toHaveBeenCalled();
+  });
+
+  describe('notification du but', () => {
+    it('signalée une fois, après la dernière écriture', async () => {
+      const { useCase, matchButRepo, notifier, journal } = makeUseCase();
+      matchButRepo.create.mockResolvedValue({ ...DTO, id: 87, numMatch: 1 });
+      await useCase.execute(1, DTO);
+      expect(notifier.signaler.mock.calls).toEqual([[{ butId: 87, numMatch: 1, ajouteAt: expect.any(Date) }]]);
+      expect(journal.enregistrer.mock.invocationCallOrder[0]).toBeLessThan(notifier.signaler.mock.invocationCallOrder[0]);
+    });
+
+    it('jamais si l’enregistrement échoue', async () => {
+      const { useCase, notifier, journal } = makeUseCase();
+      journal.enregistrer.mockRejectedValue(new Error('panne'));
+      await expect(useCase.execute(1, DTO)).rejects.toThrow('panne');
+      expect(notifier.signaler).not.toHaveBeenCalled();
+    });
+
+    it('même si la diffusion échoue', async () => {
+      const { useCase, notifier, streamService } = makeUseCase();
+      streamService.emit.mockImplementation(() => {
+        throw new Error('diffusion');
+      });
+      await useCase.execute(1, DTO).catch(() => undefined);
+      expect(notifier.signaler).toHaveBeenCalledTimes(1);
+    });
   });
 });

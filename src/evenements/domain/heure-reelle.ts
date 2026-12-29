@@ -6,7 +6,7 @@ export type PointChrono = {
   tempsJeuSecondes: number;
 };
 
-/** Période où le chrono a tourné sans interruption. */
+/** Période où le chrono a tourné sans interruption (la dernière peut être en cours). */
 export type SegmentChrono = {
   debutAt: Date;
   finAt: Date;
@@ -16,9 +16,13 @@ export type SegmentChrono = {
 
 /**
  * Couples démarrage → arrêt, dans l'ordre du journal. Un arrêt sans démarrage (match déjà
- * en cours à la livraison) est ignoré.
+ * en cours à la livraison) est ignoré. Un démarrage sans arrêt (saisie chrono en marche)
+ * forme un dernier segment, borné par `maintenant`.
  */
-export function construireSegments(points: PointChrono[]): SegmentChrono[] {
+export function construireSegments(
+  points: PointChrono[],
+  maintenant: Date,
+): SegmentChrono[] {
   const segments: SegmentChrono[] = [];
   let depart: PointChrono | null = null;
   for (const point of points) {
@@ -34,13 +38,25 @@ export function construireSegments(points: PointChrono[]): SegmentChrono[] {
       depart = null;
     }
   }
+  if (depart) {
+    const ecoule = Math.floor(
+      (maintenant.getTime() - depart.survenuAt.getTime()) / 1000,
+    );
+    segments.push({
+      debutAt: depart.survenuAt,
+      finAt: maintenant,
+      debutSecondes: depart.tempsJeuSecondes,
+      finSecondes: depart.tempsJeuSecondes + Math.max(0, ecoule),
+    });
+  }
   return segments;
 }
 
 /**
  * Heure réelle d'un but ou d'une pénalité à partir de son temps de jeu (spec §2).
  * Segment le plus récent tel que `début < temps <= fin` : à la frontière de deux segments,
- * l'action est datée de l'arrêt du premier. Sans segment : heure d'enregistrement, `SAISIE`.
+ * l'action est datée de l'arrêt du premier. Sans segment (dont un temps au-delà du chrono
+ * courant) : heure d'enregistrement, `SAISIE`.
  */
 export function calculerHeureReelle(
   segments: SegmentChrono[],

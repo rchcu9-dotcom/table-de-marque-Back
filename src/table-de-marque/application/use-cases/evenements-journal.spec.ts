@@ -83,7 +83,9 @@ function make(live: MatchLive | null) {
     CHRONO_CORRIGE: () =>
       new EditerChronoUseCase(tx, s).execute(1, { tempsEcouleSecondes: 42 }),
     BUT_AJOUTE: () =>
-      new AjouterButUseCase(l, s, regles, controle, tx).execute(1, BUT),
+      new AjouterButUseCase(l, s, regles, controle, tx, {
+        signaler: jest.fn(),
+      }).execute(1, BUT),
     BUT_MODIFIE: () =>
       new ModifierButUseCase(l, buts as any, s, regles, controle, tx).execute(
         1,
@@ -148,24 +150,24 @@ const CAS: [string, MatchLiveEtat, MatchLiveEtat, object][] = [
   ['CHRONO_ARRETE', EN_COURS, EN_PAUSE, direct(360)],
   ['MATCH_TERMINE', EN_PAUSE, EN_COURS, direct(60)],
   ['CHRONO_CORRIGE', EN_PAUSE, EN_COURS, direct(42)],
-  ['BUT_AJOUTE', EN_PAUSE, EN_COURS, { score: apresBut, but: butSaisi }],
+  ['BUT_AJOUTE', EN_COURS, ANNONCE, { score: apresBut, but: butSaisi }],
   ['BUT_MODIFIE', TERMINE, VALIDE, { score: apresBut, but: butSaisi }],
   [
     'BUT_SUPPRIME',
-    EN_PAUSE,
     EN_COURS,
+    ANNONCE,
     // État supprimé, et non un but vide.
     {
       score: apresBut,
       but: { ...butSaisi, assistIds: [], tempsJeuSecondes: 120 },
     },
   ],
-  ['PENALITE_AJOUTEE', EN_PAUSE, EN_COURS, { score, penalite: penaliteSaisie }],
+  ['PENALITE_AJOUTEE', EN_COURS, ANNONCE, { score, penalite: penaliteSaisie }],
   ['PENALITE_MODIFIEE', TERMINE, VALIDE, { score, penalite: penaliteSaisie }],
   [
     'PENALITE_SUPPRIMEE',
-    EN_PAUSE,
     EN_COURS,
+    ANNONCE,
     {
       score,
       penalite: {
@@ -238,18 +240,39 @@ describe('Journal : un événement par action de la table de marque', () => {
     },
   );
 
-  it.each([
+  const AVEC_CONTROLE_PREALABLE = [
     'BUT_AJOUTE',
     'BUT_MODIFIE',
     'PENALITE_AJOUTEE',
     'PENALITE_MODIFIEE',
-  ])(
-    '%s : chrono relancé par un autre poste après le contrôle préalable → 409',
-    async (type) => {
-      const m = make(live(EN_PAUSE));
+  ];
+
+  it.each(
+    AVEC_CONTROLE_PREALABLE.flatMap((type) => [
+      [type, EN_PAUSE, EN_COURS],
+      [type, EN_COURS, EN_PAUSE],
+    ]) as [string, MatchLiveEtat, MatchLiveEtat][],
+  )(
+    '%s : chrono passé de %s à %s par un autre poste entre-temps → accepté, chrono intact',
+    async (type, avant, sousVerrou) => {
+      const m = make(live(avant));
       m.matchLive.findByNumMatch
-        .mockResolvedValueOnce(live(EN_PAUSE))
-        .mockResolvedValueOnce(live(EN_COURS));
+        .mockResolvedValueOnce(live(avant))
+        .mockResolvedValueOnce(live(sousVerrou));
+      await m.actions[type]();
+      expect(m.journal.enregistrer).toHaveBeenCalledTimes(1);
+      // La saisie n'écrit jamais l'état ni le chrono.
+      expect(m.matchLive.upsert).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(AVEC_CONTROLE_PREALABLE)(
+    '%s : résultat validé par un autre poste après le contrôle préalable → 409',
+    async (type) => {
+      const m = make(live(TERMINE));
+      m.matchLive.findByNumMatch
+        .mockResolvedValueOnce(live(TERMINE))
+        .mockResolvedValueOnce(live(VALIDE));
       await expect(m.actions[type]()).rejects.toMatchObject({ status: 409 });
       expect(m.buts.create).not.toHaveBeenCalled();
       expect(m.penalites.create).not.toHaveBeenCalled();

@@ -104,8 +104,35 @@ describe('PrismaEnvoisRepository', () => {
 
   it('reserver : rien à faire, aucune lecture', async () => {
     $executeRaw.mockResolvedValue(0);
-    await expect(repo.reserver('j', PENDANT, PENDANT, 50)).resolves.toEqual([]);
+    await expect(repo.reserver('j', PENDANT, PENDANT, 50, 'APPELS')).resolves.toEqual([]);
     expect(pushEnvoi.findMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['APPELS', ['VESTIAIRE', 'CHALLENGE_J1']],
+    ['ANNONCES', ['REPAS', 'BUT']],
+  ] as const)('voie %s : seulement ses types, pour réserver comme pour le réveil', async (voie, types) => {
+    $executeRaw.mockResolvedValue(0);
+    await repo.reserver('j', PENDANT, PENDANT, 50, voie);
+    expect(sql($executeRaw)).toMatch(/statut = 'EN_ATTENTE' AND prochaine_at <= \? AND type IN \(\?\)/);
+    expect($executeRaw.mock.calls[0]).toContainEqual(expect.objectContaining({ values: types }));
+    pushEnvoi.findFirst.mockResolvedValue(null);
+    await repo.prochaineEcheance(voie);
+    expect(pushEnvoi.findFirst.mock.calls[0][0].where).toEqual({ statut: 'EN_ATTENTE', type: { in: types } });
+  });
+
+  it('annoncer : abonnés des équipes données ; `appel_at`, lu par la condition, est modifié en dernier', async () => {
+    await repo.annoncer(3, { type: 'BUT', activite: 87, taEquipeIds: [11, 10], appelAt: PENDANT });
+    expect(sql($executeRaw)).toMatch(/INSERT INTO push_envois .* FROM push_abonnements a WHERE a\.edition_id = \? AND a\.ta_equipe_id IN \(\?\)/);
+    expect($executeRaw.mock.calls[0].slice(1, 6)).toEqual(['BUT', 87, PENDANT, PENDANT, 3]);
+    expect($executeRaw.mock.calls[0][6]).toMatchObject({ values: [11, 10] });
+    const maj = sql($executeRaw).split('ON DUPLICATE KEY UPDATE')[1];
+    expect([...maj.matchAll(/(\w+) += IF\(/g)].map((m) => m[1])).toEqual(['tentatives', 'prochaine_at', 'statut', 'appel_at']);
+  });
+
+  it('annoncer sans équipe : aucune requête', async () => {
+    await repo.annoncer(3, { type: 'BUT', activite: 87, taEquipeIds: [], appelAt: PENDANT });
+    expect($executeRaw).not.toHaveBeenCalled();
   });
 
   it('reserver : l’abonnement est écarté s’il a disparu, changé d’équipe ou d’édition', async () => {
@@ -117,7 +144,7 @@ describe('PrismaEnvoisRepository', () => {
       { empreinte: 'equipe', taEquipeId: 10, editionId: 3, langue: 'fr' },
       { empreinte: 'edition', taEquipeId: 11, editionId: 2, langue: 'fr' },
     ]);
-    const lot = await repo.reserver('jeton', PENDANT, PENDANT, 50);
+    const lot = await repo.reserver('jeton', PENDANT, PENDANT, 50, 'APPELS');
     expect(lot.map((r) => r.abonnement?.empreinte ?? null)).toEqual(['ok', null, null, null]);
     expect(pushEnvoi.findMany).toHaveBeenCalledWith({ where: { reservePar: 'jeton', statut: 'EN_COURS' } });
   });
@@ -137,8 +164,8 @@ describe('PrismaEnvoisRepository', () => {
 
   it('prochaineEcheance, supprimerVestiaire, purger', async () => {
     pushEnvoi.findFirst.mockResolvedValueOnce({ prochaineAt: PENDANT }).mockResolvedValueOnce(null);
-    await expect(repo.prochaineEcheance()).resolves.toEqual(PENDANT);
-    await expect(repo.prochaineEcheance()).resolves.toBeNull();
+    await expect(repo.prochaineEcheance('APPELS')).resolves.toEqual(PENDANT);
+    await expect(repo.prochaineEcheance('ANNONCES')).resolves.toBeNull();
     await repo.supprimerVestiaire(3);
     await expect(repo.purger(null)).resolves.toBe(5);
     await repo.purger(3);
@@ -183,6 +210,13 @@ describe('PrismaContexteAppelReader', () => {
     ['équipe qui ne joue plus ce match', 99, deux, MATCH],
   ])('null si %s', async (_cas, equipe, preparation, match) => {
     await expect(lire(equipe, preparation, match)).resolves.toBeNull();
+  });
+
+  it('but : délégué au lecteur des buts', async () => {
+    const lireBut = jest.fn().mockResolvedValue(null);
+    const envoi = { type: 'BUT' as const, activite: 87, taEquipeId: 11, editionId: 3, appelAt: PENDANT };
+    await expect(new PrismaContexteAppelReader(p({}), {} as any, { lireBut } as any).lire(envoi)).resolves.toBeNull();
+    expect(lireBut).toHaveBeenCalledWith(envoi);
   });
 
   it('challenge : nom de l’équipe, null si elle a disparu', async () => {

@@ -1,5 +1,5 @@
 import { construireMessage } from './message-push';
-import type { ContexteAppel } from './types';
+import type { ContexteAppel, ContexteBut, ContexteRepas } from './types';
 
 const vestiaire: ContexteAppel = {
   type: 'VESTIAIRE',
@@ -16,8 +16,73 @@ const challenge: ContexteAppel = {
   taEquipeId: 11,
   equipeNom: 'Rennes',
 };
+const repas: ContexteRepas = {
+  type: 'REPAS',
+  editionId: 3,
+  activite: 40,
+  taEquipeId: 11,
+  equipeNom: 'Rennes',
+  heure: '12:00',
+};
+/** But de Rennes, vu par un abonné de Rennes. */
+const but: ContexteBut = {
+  type: 'BUT',
+  editionId: 3,
+  activite: 87,
+  taEquipeId: 11,
+  equipeNom: 'Rennes',
+  adversaire: 'Brest',
+  numMatch: 12,
+  pourEquipeSuivie: true,
+  equipe1: 'Brest',
+  score1: 1,
+  score2: 2,
+  equipe2: 'Rennes',
+  depasse: false,
+};
 
 describe('construireMessage', () => {
+  it('repas dans les deux langues', () => {
+    expect(construireMessage(repas, 'fr')).toEqual({
+      version: 1,
+      titre: 'Rennes : repas à 12:00',
+      texte: "Le repas de l'équipe commence bientôt.",
+      url: '/planning',
+      tag: 'repas-3-11-40',
+    });
+    expect(construireMessage(repas, 'en')).toMatchObject({
+      titre: 'Rennes: meal at 12:00',
+      texte: 'The team meal starts soon.',
+    });
+  });
+
+  it('but de l’équipe suivie : score dans l’ordre du match', () => {
+    expect(construireMessage(but, 'fr')).toEqual({
+      version: 1,
+      titre: 'But pour Rennes !',
+      texte: 'Brest 1 - 2 Rennes',
+      url: '/matches/12',
+      tag: 'but-3-12',
+    });
+    expect(construireMessage(but, 'en')).toMatchObject({
+      titre: 'Goal for Rennes!',
+      texte: 'Brest 1 - 2 Rennes',
+    });
+  });
+
+  it('but de l’adversaire', () => {
+    const encaisse = { ...but, pourEquipeSuivie: false };
+    expect(construireMessage(encaisse, 'fr').titre).toBe('But de Brest');
+    expect(construireMessage(encaisse, 'en').titre).toBe('Goal by Brest');
+  });
+
+  it('deux buts du même match partagent le tag, jamais avec le vestiaire ni un autre match', () => {
+    const tag = (c: ContexteAppel) => construireMessage(c, 'fr').tag;
+    expect(tag({ ...but, activite: 88 })).toBe(tag(but));
+    expect(tag({ ...but, numMatch: 13 })).not.toBe(tag(but));
+    expect(tag(vestiaire)).not.toBe(tag(but));
+  });
+
   it('vestiaire en français', () => {
     expect(construireMessage(vestiaire, 'fr')).toEqual({
       version: 1,

@@ -9,6 +9,7 @@ import {
   TransactionMatch,
 } from '../../domain/repositories/transaction-match';
 import { MatchStreamService } from '@/hooks/match-stream.service';
+import { NotifierBut } from '@/notifications/domain/notifier-but';
 import { AjouterButDto } from '../dto/ajouter-but.dto';
 import {
   assertMatchSaisissable,
@@ -29,6 +30,7 @@ export class AjouterButUseCase {
     private readonly controle: ControleSaisieService,
     @Inject(TRANSACTION_MATCH)
     private readonly transaction: TransactionMatch,
+    private readonly notifier: NotifierBut,
   ) {}
 
   async execute(numMatch: number, dto: AjouterButDto): Promise<MatchLive> {
@@ -36,20 +38,25 @@ export class AjouterButUseCase {
     const regles = await this.reglesService.getRegles(numMatch);
     await this.controle.verifierBut(numMatch, dto, regles);
 
-    const updated = await this.transaction.executer(numMatch, async (ctx) => {
-      assertMatchSaisissable(ctx.live, numMatch);
-      const but = await ctx.buts.create({
-        numMatch,
-        equipeId: dto.equipeId,
-        buteurId: dto.buteurId,
-        assist1Id: dto.assist1Id ?? null,
-        assist2Id: dto.assist2Id ?? null,
-        tempsJeuSecondes: dto.tempsJeuSecondes,
-      });
-      const live = await ctx.matchLive.recomputeScore(numMatch);
-      await ctx.journal.enregistrer(evenementBut('BUT_AJOUTE', but, live));
-      return live;
-    });
+    const { live: updated, butId } = await this.transaction.executer(
+      numMatch,
+      async (ctx) => {
+        assertMatchSaisissable(ctx.live, numMatch);
+        const but = await ctx.buts.create({
+          numMatch,
+          equipeId: dto.equipeId,
+          buteurId: dto.buteurId,
+          assist1Id: dto.assist1Id ?? null,
+          assist2Id: dto.assist2Id ?? null,
+          tempsJeuSecondes: dto.tempsJeuSecondes,
+        });
+        const live = await ctx.matchLive.recomputeScore(numMatch);
+        await ctx.journal.enregistrer(evenementBut('BUT_AJOUTE', but, live));
+        return { live, butId: but.id };
+      },
+    );
+    // Avant la diffusion : si elle échoue, les abonnés sont quand même prévenus.
+    this.notifier.signaler({ butId, numMatch, ajouteAt: new Date() });
     emettreMatchLive(this.streamService, updated);
     return updated;
   }

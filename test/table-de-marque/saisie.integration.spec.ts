@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { AuthGuard } from '@/auth/auth.guard';
 import { AuthPrismaService } from '@/auth/auth-prisma.service';
 import { MatchStreamService } from '@/hooks/match-stream.service';
+import { NotifierBut } from '@/notifications/domain/notifier-but';
 import { EditionResolverService } from '@/inscription/application/shared/edition-resolver.service';
 import { TableDeMarqueController } from '@/table-de-marque/infrastructure/http/table-de-marque.controller';
 import { AnnoncerMatchUseCase } from '@/table-de-marque/application/use-cases/annoncer-match.usecase';
@@ -23,7 +24,6 @@ import { ModifierPenaliteUseCase } from '@/table-de-marque/application/use-cases
 import { GetReglesMatchUseCase } from '@/table-de-marque/application/use-cases/get-regles-match.usecase';
 import { ReglesMatchService } from '@/table-de-marque/application/services/regles-match.service';
 import { ControleSaisieService } from '@/table-de-marque/application/services/controle-saisie.service';
-import { MESSAGE_SAISIE_CHRONO } from '@/table-de-marque/application/services/saisie-autorisee';
 import { TRANSACTION_MATCH, type ContexteMatch } from '@/table-de-marque/domain/repositories/transaction-match';
 import { MATCH_LIVE_REPOSITORY } from '@/table-de-marque/domain/repositories/match-live.repository';
 import { MATCH_BUT_REPOSITORY } from '@/table-de-marque/domain/repositories/match-but.repository';
@@ -71,6 +71,8 @@ describe('Saisie table de marque — HTTP (intégration)', () => {
   let jwt: JwtService;
   let stream: MatchStreamService;
 
+  /** Notifications push des buts (ADR-010). */
+  const signaler = jest.fn();
   const etats = new Map<number, MatchLiveEtat>();
   const buts = new Map<number, MatchBut>();
   const penalites = new Map<number, MatchPenalite>();
@@ -148,6 +150,7 @@ describe('Saisie table de marque — HTTP (intégration)', () => {
               }),
           }),
         },
+        { provide: NotifierBut, useValue: { signaler } },
         // Vrais cas d'usage de la feature.
         AjouterButUseCase,
         ModifierButUseCase,
@@ -258,6 +261,7 @@ describe('Saisie table de marque — HTTP (intégration)', () => {
     etats.clear();
     buts.clear();
     penalites.clear();
+    signaler.mockClear();
     etats.set(29, MatchLiveEtat.EN_PAUSE);
     etats.set(40, MatchLiveEtat.EN_PAUSE);
     delete process.env.API_READ_ONLY;
@@ -306,6 +310,18 @@ describe('Saisie table de marque — HTTP (intégration)', () => {
     });
   });
 
+  it('notifications : un but ajouté est signalé, ni sa correction, ni sa suppression, ni un refus', async () => {
+    const sub = 'uid-tdm';
+    const refus = { ...butValide, buteurId: 999 };
+    expect((await appel('POST', '29/buts', { sub, body: refus })).status).toBe(422);
+    expect(signaler).not.toHaveBeenCalled();
+    expect((await appel('POST', '29/buts', { sub, body: butValide })).status).toBe(201);
+    const [id] = [...buts.keys()];
+    expect((await appel('PUT', `29/buts/${id}`, { sub, body: { ...butValide, buteurId: 103 } })).status).toBe(200);
+    expect((await appel('DELETE', `29/buts/${id}`, { sub })).status).toBeLessThan(300);
+    expect(signaler.mock.calls).toEqual([[{ butId: id, numMatch: 29, ajouteAt: expect.any(Date) }]]);
+  });
+
   describe('GET :n/regles', () => {
     it('poule : 27 min, durées de l’édition (mineure 60 s), bornes 30/1200/30', async () => {
       const { status, body } = await appel('GET', '29/regles', { sub: 'uid-tdm' });
@@ -329,13 +345,60 @@ describe('Saisie table de marque — HTTP (intégration)', () => {
     });
   });
 
-  describe('critère 1 : saisie seulement chrono arrêté', () => {
-    it('POST but en EN_COURS : 409 avec le message « Chrono en marche », rien n’est écrit', async () => {
-      etats.set(29, MatchLiveEtat.EN_COURS);
-      const res = await appel('POST', '29/buts', { sub: 'uid-tdm', body: butValide });
+  // docs/specs/tdm-saisie-chrono-en-marche-et-couleurs-statut.md, critères 1 et 2.
+  describe('saisie chrono en marche ou arrêté', () => {
+    const penaliteValide = { equipeId: 10, joueurId: 102, typePenaliteCode: 'mineure', tempsJeuDebut: 100 };
+    const ROUTES = [
+      ['POST', '29/buts', butValide, 201, { buts: 2, penalites: 1, score1: 2 }],
+      ['PUT', '29/buts/500', butValide, 200, { buts: 1, penalites: 1, score1: 1 }],
+      ['DELETE', '29/buts/500', undefined, 200, { buts: 0, penalites: 1, score1: 0 }],
+      ['POST', '29/penalites', penaliteValide, 201, { buts: 1, penalites: 2, score1: 1 }],
+      ['PUT', '29/penalites/600', penaliteValide, 200, { buts: 1, penalites: 1, score1: 1 }],
+      ['DELETE', '29/penalites/600', undefined, 200, { buts: 1, penalites: 0, score1: 1 }],
+    ] as const;
+
+    it.each(ROUTES)(
+      'critère 1 : %s %s en EN_COURS acceptée, score recalculé, chrono toujours en marche',
+      async (methode, chemin, body, statut, attendu) => {
+        unBut();
+        unePenalite();
+        etats.set(29, MatchLiveEtat.EN_COURS);
+        const emis: any[] = [];
+        const abo = stream.observe().subscribe((e) => emis.push(e));
+        const res = await appel(methode, chemin, { sub: 'uid-tdm', body });
+        abo.unsubscribe();
+
+        expect(res.status).toBe(statut);
+        expect(buts.size).toBe(attendu.buts);
+        expect(penalites.size).toBe(attendu.penalites);
+        // Diffusé à tous les postes : même état, chrono et temps écoulé intacts.
+        expect(emis).toEqual([
+          expect.objectContaining({
+            type: 'match-live',
+            numMatch: 29,
+            etat: 'EN_COURS',
+            chronoEnCours: true,
+            tempsEcouleSecondes: 600,
+            score1: attendu.score1,
+          }),
+        ]);
+      },
+    );
+
+    it.each(
+      [MatchLiveEtat.ANNONCE, MatchLiveEtat.VALIDE].flatMap((etat) =>
+        ROUTES.map(([methode, chemin, body]) => [methode, chemin, etat, body] as const),
+      ),
+    )('critère 2 : %s %s en %s refusée (409), journal intact', async (methode, chemin, etat, body) => {
+      unBut();
+      unePenalite();
+      etats.set(29, etat);
+      const res = await appel(methode, chemin, { sub: 'uid-tdm', body });
       expect(res.status).toBe(409);
-      expect(res.body.message).toBe(MESSAGE_SAISIE_CHRONO);
-      expect(buts.size).toBe(0);
+      expect(res.body.message).toContain(etat);
+      expect([buts.size, penalites.size]).toEqual([1, 1]);
+      expect(buts.get(500)?.assist1Id).toBeNull();
+      expect(penalites.get(600)?.joueurId).toBe(101);
     });
 
     it('POST but en EN_PAUSE : 201, score recalculé depuis le journal', async () => {
@@ -353,22 +416,6 @@ describe('Saisie table de marque — HTTP (intégration)', () => {
     it.each([MatchLiveEtat.PLANIFIE, MatchLiveEtat.ANNONCE])('POST but en %s : 409', async (etat) => {
       etats.set(29, etat);
       expect((await appel('POST', '29/buts', { sub: 'uid-tdm', body: butValide })).status).toBe(409);
-    });
-
-    it.each([
-      ['PUT', '29/buts/500', butValide],
-      ['DELETE', '29/buts/500', undefined],
-      ['POST', '29/penalites', { equipeId: 10, joueurId: 101, typePenaliteCode: 'mineure', tempsJeuDebut: 100 }],
-      ['PUT', '29/penalites/600', { equipeId: 10, joueurId: 101, typePenaliteCode: 'mineure', tempsJeuDebut: 100 }],
-      ['DELETE', '29/penalites/600', undefined],
-    ] as const)('%s %s en EN_COURS : 409, journal intact', async (methode, chemin, body) => {
-      unBut();
-      unePenalite();
-      etats.set(29, MatchLiveEtat.EN_COURS);
-      expect((await appel(methode, chemin, { sub: 'uid-tdm', body })).status).toBe(409);
-      expect(buts.size).toBe(1);
-      expect(penalites.size).toBe(1);
-      expect(buts.get(500)?.assist1Id).toBeNull();
     });
 
     it('match sans match_live : 404', async () => {

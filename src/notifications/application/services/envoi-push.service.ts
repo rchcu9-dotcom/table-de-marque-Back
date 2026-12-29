@@ -15,7 +15,7 @@ import {
   CODE_EXPIRE,
   ResultatPush,
 } from '../../domain/resultat-push';
-import type { ContexteAppel } from '../../domain/types';
+import type { ContexteAppel, Voie } from '../../domain/types';
 import { ClientPush } from '../../infrastructure/client-push';
 import { PrismaAbonnementsRepository } from '../../infrastructure/prisma-abonnements.repository';
 import { PrismaContexteAppelReader } from '../../infrastructure/prisma-contexte-appel.reader';
@@ -27,19 +27,18 @@ import {
 import { ClesVapid, lireConfigPush } from '../../infrastructure/push.config';
 import { decrireErreur } from './decrire-erreur';
 import { EtatNotificationsService } from './etat-notifications.service';
+import { FileEnvoi, REVEIL_MAX_MS, REVEIL_MIN_MS } from './file-envoi';
 import { pause } from './pause';
 
 /** Lots : une écriture par appareil occuperait le pool de connexions, partagé avec la saisie des scores. */
 export const TAILLE_LOT = 50;
-/** Un service push muet ne doit pas retarder les appareils des autres lots. */
-export const LOTS_SIMULTANES = 4;
+/**
+ * Un service push muet ne doit pas retarder les appareils des autres lots. Chaque voie a les siens :
+ * des buts en cours d'envoi ne prennent jamais la place d'un appel.
+ */
+export const LOTS_SIMULTANES: Record<Voie, number> = { APPELS: 4, ANNONCES: 2 };
 /** Bien au-delà du délai total d'un envoi (10 s) : seul un arrêt brutal la laisse expirer. */
 const RESERVATION_MS = 30_000;
-/** Réveil au plus tard : reprend les essais laissés par une autre instance. */
-const REVEIL_MAX_MS = 60_000;
-const REVEIL_MIN_MS = 50;
-/** Après une erreur de base : 5 s, puis le double à chaque échec, sans dépasser REVEIL_MAX_MS. */
-const REPRISE_APRES_ERREUR_MS = 5_000;
 const PAUSE_SECOND_ESSAI_MS = 250;
 
 /** Envois réservés dont rien n'est encore parti. */
@@ -50,20 +49,22 @@ type LotPret = {
 };
 
 /**
- * File d'envoi (ADR-010) : au plus une notification par appareil et par appel. L'état est en
- * base, la réservation évite que deux instances traitent le même envoi. Ne fait jamais
- * attendre ni échouer l'appelant.
+ * File d'envoi (ADR-010) : au plus une notification par appareil et par activité. L'état est en
+ * base, la réservation évite que deux instances traitent le même envoi. Deux voies indépendantes :
+ * les appels, puis les repas et les buts. Ne fait jamais attendre ni échouer l'appelant.
  */
 @Injectable()
 export class EnvoiPushService
   implements OnApplicationBootstrap, OnModuleDestroy
 {
   private readonly logger = new Logger(EnvoiPushService.name);
-  private minuterie?: NodeJS.Timeout;
-  private enCours = false;
-  private aRefaire = false;
+  private readonly files: Record<Voie, FileEnvoi> = {
+    APPELS: this.creerFile('APPELS'),
+    ANNONCES: this.creerFile('ANNONCES'),
+  };
   private arrete = false;
-  private echecsDeSuite = 0;
+  /** Fin de la dernière préparation demandée, toutes voies confondues. Ne rejette jamais. */
+  private preparation: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly etat: EtatNotificationsService,
@@ -80,102 +81,106 @@ export class EnvoiPushService
         `Notifications push désactivées : ${avertissements.join(' ; ')}.`,
       );
     }
-    this.declencher();
+    this.declencher('APPELS');
+    this.declencher('ANNONCES');
   }
 
   onModuleDestroy(): void {
     this.arrete = true;
-    clearTimeout(this.minuterie);
+    Object.values(this.files).forEach((file) => file.arreter());
   }
 
   /** Retour immédiat ; sans effet si la fonction n'est pas configurée. */
-  declencher(): void {
-    if (this.arrete || estApiEnLectureSeule() || !lireConfigPush().vapid) {
-      return;
-    }
-    if (this.enCours) {
-      this.aRefaire = true;
-      return;
-    }
-    void this.passer();
+  declencher(voie: Voie = 'APPELS'): void {
+    this.files[voie].declencher();
   }
 
-  private async passer(): Promise<void> {
-    this.enCours = true;
-    let delai = REVEIL_MAX_MS;
-    try {
-      do {
-        this.aRefaire = false;
-        await this.traiterDus();
-      } while (this.aRefaire && !this.arrete);
-      delai = await this.delaiProchainReveil();
-      this.echecsDeSuite = 0;
-    } catch (err) {
-      delai = Math.min(
-        REVEIL_MAX_MS,
-        REPRISE_APRES_ERREUR_MS * 2 ** this.echecsDeSuite,
-      );
-      this.echecsDeSuite++;
-      this.logger.error(
-        `Envoi des notifications interrompu : ${decrireErreur(err)}`,
-      );
-    } finally {
-      this.enCours = false;
-    }
-    if (this.arrete) return;
-    // Un appel est arrivé pendant le calcul du réveil : ne pas le faire attendre.
-    if (this.aRefaire) delai = REVEIL_MIN_MS;
-    clearTimeout(this.minuterie);
-    this.minuterie = setTimeout(() => this.declencher(), delai);
-    this.minuterie.unref();
+  private creerFile(voie: Voie): FileEnvoi {
+    return new FileEnvoi({
+      autorise: () => !estApiEnLectureSeule() && !!lireConfigPush().vapid,
+      traiter: () => this.traiterDus(voie),
+      prochainReveil: () => this.delaiProchainReveil(voie),
+      surErreur: (err) =>
+        this.logger.error(
+          `Envoi des notifications interrompu : ${decrireErreur(err)}`,
+        ),
+    });
   }
 
-  private async traiterDus(): Promise<void> {
+  private async traiterDus(voie: Voie): Promise<void> {
     if (!(await this.etat.actif())) return;
-    const interrompus = await this.envois.abandonnerInterrompus(new Date());
-    if (interrompus > 0) {
-      this.logger.warn(
-        `${interrompus} notification(s) interrompue(s) par un arrêt, abandonnée(s).`,
-      );
-    }
+    // Une seule voie s'en charge, pour tous les types d'envoi.
+    if (voie === 'APPELS') await this.abandonnerInterrompus();
     // Lots préparés l'un après l'autre, pour ménager la base, mais envoyés en parallèle.
     const enVol = new Set<Promise<void>>();
     try {
       while (!this.arrete) {
         const actif = await this.etat.actif();
         if (!actif) break;
-        const pret = await this.preparerLot();
+        const pret = await this.chacunSonTour(() => this.preparerLot(voie));
         if (!pret) break;
-        const envoi: Promise<void> = this.envoyerLot(pret, actif.vapid).finally(
-          () => enVol.delete(envoi),
-        );
+        const envoi: Promise<void> = this.envoyerLot(
+          pret,
+          actif.vapid,
+          voie,
+        ).finally(() => enVol.delete(envoi));
         enVol.add(envoi);
-        if (enVol.size >= LOTS_SIMULTANES) await Promise.race(enVol);
+        if (enVol.size >= LOTS_SIMULTANES[voie]) await Promise.race(enVol);
       }
     } finally {
       await Promise.all(enVol);
     }
   }
 
-  /** null : plus rien à envoyer. En cas d'erreur, rien n'est parti : les envois sont rendus à la file. */
-  private async preparerLot(): Promise<LotPret | null> {
-    const jeton = randomUUID();
-    const maintenant = new Date();
-    try {
-      const lot = await this.envois.reserver(
-        jeton,
-        maintenant,
-        new Date(maintenant.getTime() + RESERVATION_MS),
-        TAILLE_LOT,
+  private async abandonnerInterrompus(): Promise<void> {
+    const interrompus = await this.envois.abandonnerInterrompus(new Date());
+    if (interrompus > 0) {
+      this.logger.warn(
+        `${interrompus} notification(s) interrompue(s) par un arrêt, abandonnée(s).`,
       );
+    }
+  }
+
+  /** Une préparation à la fois, même entre les voies : ménage la base et limite les interblocages. */
+  private chacunSonTour<T>(action: () => Promise<T>): Promise<T> {
+    const resultat = this.preparation.then(action);
+    this.preparation = resultat.catch(() => undefined);
+    return resultat;
+  }
+
+  /** null : plus rien à envoyer. En cas d'erreur, rien n'est parti : les envois sont rendus à la file. */
+  private async preparerLot(voie: Voie): Promise<LotPret | null> {
+    const jeton = randomUUID();
+    try {
+      const lot = await this.reserver(jeton, voie).catch(async () => {
+        // Souvent un interblocage : attendre la reprise après erreur (5 s) retarderait un appel.
+        await this.liberer(jeton);
+        await pause(PAUSE_SECOND_ESSAI_MS);
+        return this.reserver(jeton, voie);
+      });
       if (lot.length === 0) return null;
       return { jeton, lot, contextes: await this.lireContextes(lot) };
     } catch (err) {
-      await this.enDeuxEssais('Libération', () =>
-        this.envois.liberer(jeton, new Date()),
-      );
+      await this.liberer(jeton);
       throw err;
     }
+  }
+
+  private reserver(jeton: string, voie: Voie): Promise<EnvoiReserve[]> {
+    const maintenant = new Date();
+    return this.envois.reserver(
+      jeton,
+      maintenant,
+      new Date(maintenant.getTime() + RESERVATION_MS),
+      TAILLE_LOT,
+      voie,
+    );
+  }
+
+  private liberer(jeton: string): Promise<void> {
+    return this.enDeuxEssais('Libération', () =>
+      this.envois.liberer(jeton, new Date()),
+    );
   }
 
   /**
@@ -185,6 +190,7 @@ export class EnvoiPushService
   private async envoyerLot(
     { jeton, lot, contextes }: LotPret,
     vapid: ClesVapid,
+    voie: Voie,
   ): Promise<void> {
     const morts: string[] = [];
     const conclusions = await Promise.all(
@@ -193,6 +199,7 @@ export class EnvoiPushService
           reserve,
           contextes.get(cleAppel(reserve)) ?? null,
           vapid,
+          voie,
         ).catch(() => ({ ...echec('ERREUR_INTERNE'), abonnementMort: false }));
         if (abonnementMort) morts.push(reserve.envoi.empreinte);
         return { id: reserve.envoi.id, conclusion };
@@ -235,12 +242,17 @@ export class EnvoiPushService
     { envoi, abonnement }: EnvoiReserve,
     contexte: ContexteAppel | null,
     vapid: ClesVapid,
+    voie: Voie,
   ): Promise<{ conclusion: Conclusion; abonnementMort?: boolean }> {
     const resteMs = finValidite(envoi.appelAt).getTime() - Date.now();
     if (resteMs <= 0) return echec(CODE_EXPIRE);
     if (!abonnement) return echec(CODE_DESABONNE);
     if (!contexte) {
       return { conclusion: { statut: 'ANNULE', code: 'APPEL_ANNULE' } };
+    }
+    // Un nouvel essai remplacerait à l'écran la notification du but suivant.
+    if (contexte.type === 'BUT' && contexte.depasse && envoi.tentatives > 1) {
+      return { conclusion: { statut: 'ANNULE', code: 'DEPASSE' } };
     }
     // Revérifié avant l'envoi : l'adresse a été fournie par un visiteur.
     if (normaliserEndpoint(abonnement.endpoint) !== abonnement.endpoint) {
@@ -252,6 +264,7 @@ export class EnvoiPushService
       abonnement,
       JSON.stringify(construireMessage(contexte, abonnement.langue)),
       Math.max(1, Math.floor(resteMs / 1000)),
+      voie,
     );
     const resultat = classerResultat(reponse);
     if (resultat.issue !== 'ENVOYE') {
@@ -287,9 +300,9 @@ export class EnvoiPushService
     );
   }
 
-  private async delaiProchainReveil(): Promise<number> {
+  private async delaiProchainReveil(voie: Voie): Promise<number> {
     if (!(await this.etat.actif())) return REVEIL_MAX_MS;
-    const echeance = await this.envois.prochaineEcheance();
+    const echeance = await this.envois.prochaineEcheance(voie);
     if (!echeance) return REVEIL_MAX_MS;
     return Math.min(
       REVEIL_MAX_MS,
@@ -303,7 +316,7 @@ function echec(code: string): { conclusion: Conclusion } {
 }
 
 function cleAppel({ envoi }: EnvoiReserve): string {
-  return `${envoi.type}|${envoi.editionId}|${envoi.activite}|${envoi.taEquipeId}`;
+  return `${envoi.type}|${envoi.editionId}|${envoi.activite}|${envoi.taEquipeId}|${envoi.appelAt.getTime()}`;
 }
 
 function conclusionDe(resultat: ResultatPush, appelAt: Date): Conclusion {

@@ -22,7 +22,7 @@ function makeUseCase(etat: MatchLiveEtat | null, but: ReturnType<typeof makeMatc
 }
 
 describe('SupprimerButUseCase', () => {
-  it.each([MatchLiveEtat.EN_PAUSE, MatchLiveEtat.TERMINE])(
+  it.each([MatchLiveEtat.EN_COURS, MatchLiveEtat.EN_PAUSE, MatchLiveEtat.TERMINE])(
     '%s : supprime, recalcule le score et émet match-live',
     async (etat) => {
       const { useCase, matchButRepo, matchLiveRepo, streamService } = makeUseCase(etat);
@@ -38,8 +38,8 @@ describe('SupprimerButUseCase', () => {
     },
   );
 
-  it.each([MatchLiveEtat.EN_COURS, MatchLiveEtat.ANNONCE, MatchLiveEtat.PLANIFIE])(
-    '%s → 409 (plus de suppression chrono en marche)',
+  it.each([MatchLiveEtat.PLANIFIE, MatchLiveEtat.ANNONCE, MatchLiveEtat.VALIDE])(
+    '%s → 409',
     async (etat) => {
       const { useCase, matchButRepo } = makeUseCase(etat);
       await expect(useCase.execute(1, 42)).rejects.toThrow(ConflictException);

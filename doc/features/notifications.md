@@ -1,6 +1,7 @@
-# Notifications push : appel d'une équipe (lot 1)
+# Notifications push : appels d'équipe, repas et buts
 
-Prévient les visiteurs abonnés quand l'équipe qu'ils suivent est appelée au vestiaire ou au challenge du jour 1.
+Prévient les visiteurs abonnés quand l'équipe qu'ils suivent est appelée au vestiaire ou au challenge du jour 1,
+15 minutes avant son repas, et à chaque but de ses matchs. Un seul abonnement pour tout, sans réglage par type.
 Décisions : ADR-010.
 
 ## Routes (publiques)
@@ -50,7 +51,39 @@ abandonné 10 min après l'appel. Une adresse expirée (404, 410) est supprimée
   moins souvent (60 s au plus). Un lot réservé mais pas parti est rendu à la file.
 - Jusqu'à 4 lots de 50 partent en même temps.
 
+- **Deux voies indépendantes** : les appels ont 4 lots, les repas et les buts en ont 2 à eux, avec leurs propres
+  connexions. Ils ne retardent donc pas un appel.
+
+## Repas
+
+Il n'y a pas d'appel au repas : le back relit les horaires du planning public toutes les 30 s et annonce le repas
+15 minutes avant. Rattrapage possible jusqu'à 5 minutes avant, puis plus rien ne part.
+
+- **Instance toujours active, CPU permanent** pendant le tournoi (Cloud Run et Azure). Sinon l'annonce part en retard ou jamais.
+- **Le libellé de l'activité doit contenir « repas »** (casse et accents ignorés). Un repas renommé « Déjeuner » n'est
+  pas annoncé : vérifier le catalogue avant le tournoi.
+- Une place (« 1er Poule A ») est annoncée dès que l'équipe est connue.
+- Repas supprimé, déplacé ou donné à une autre équipe avant l'envoi : annulé. Un repas déplacé est annoncé à sa nouvelle
+  heure. Reconfirmer le planning sans changer l'heure n'envoie rien de plus.
+
+## Buts
+
+- Envoi à l'ajout d'un but, aux abonnés des deux équipes, en 5v5 comme en 3v3. Le score est celui du moment de l'envoi.
+- Rien pour une correction, une suppression, ou un but ajouté après une première validation du résultat.
+- Un but supprimé avant son envoi n'est pas annoncé. Un nouvel essai est abandonné si un but plus récent existe.
+- Sur le téléphone, chaque but remplace le précédent du même match.
+
+## Déploiement et retour arrière
+
+La version précédente du back prend un repas ou un but pour un appel au challenge. Ne pas déployer pendant les matchs ni
+dans les 15 minutes avant un repas. Avant un retour arrière :
+```sql
+DELETE FROM push_envois WHERE type IN ('REPAS', 'BUT');
+```
+
 ## Copie de base et répétitions
+
+- **Un but d'essai prévient les vrais abonnés** de l'environnement : répéter sur staging.
 
 - **Après une copie de la prod vers le test**, vider les deux tables **avant** de démarrer staging. Elles contiennent les
   adresses de vrais parents.

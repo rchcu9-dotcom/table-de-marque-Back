@@ -78,14 +78,14 @@ describe('ModifierButUseCase', () => {
     expect(result.score2Cache).toBe(3);
   });
 
-  it('TERMINE : correction autorisée', async () => {
-    const { useCase, matchButRepo } = makeUseCase({ etat: MatchLiveEtat.TERMINE });
+  it.each([MatchLiveEtat.EN_COURS, MatchLiveEtat.TERMINE])('%s : correction autorisée', async (etat) => {
+    const { useCase, matchButRepo } = makeUseCase({ etat });
     await useCase.execute(1, 42, DTO);
     expect(matchButRepo.update).toHaveBeenCalled();
   });
 
-  it('EN_COURS → 409, sans lecture du but ni écriture', async () => {
-    const { useCase, matchButRepo } = makeUseCase({ etat: MatchLiveEtat.EN_COURS });
+  it.each([MatchLiveEtat.ANNONCE, MatchLiveEtat.VALIDE])('%s → 409, sans lecture du but ni écriture', async (etat) => {
+    const { useCase, matchButRepo } = makeUseCase({ etat });
     await expect(useCase.execute(1, 42, DTO)).rejects.toThrow(ConflictException);
     expect(matchButRepo.findById).not.toHaveBeenCalled();
     expect(matchButRepo.update).not.toHaveBeenCalled();

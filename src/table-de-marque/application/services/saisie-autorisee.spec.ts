@@ -2,38 +2,41 @@ import { ConflictException } from '@nestjs/common';
 import { MatchLiveEtat } from '../../domain/enums/match-live-etat.enum';
 import {
   ETATS_SAISIE,
-  MESSAGE_SAISIE_CHRONO,
   assertSaisieAutorisee,
   saisieAutorisee,
 } from './saisie-autorisee';
 
-// docs/specs/tdm-saisie-ergonomique-et-controles.md §2.1
+// docs/specs/tdm-saisie-chrono-en-marche-et-couleurs-statut.md §2.1
+const PERMIS = [
+  MatchLiveEtat.EN_COURS,
+  MatchLiveEtat.EN_PAUSE,
+  MatchLiveEtat.TERMINE,
+];
+const REFUSES = [
+  MatchLiveEtat.PLANIFIE,
+  MatchLiveEtat.ANNONCE,
+  MatchLiveEtat.VALIDE,
+];
+
 describe('saisie-autorisee', () => {
-  it('garde-fou : exactement EN_PAUSE et TERMINE (la feature 4 n’ajoute pas VALIDE)', () => {
-    expect([...ETATS_SAISIE].sort()).toEqual([MatchLiveEtat.EN_PAUSE, MatchLiveEtat.TERMINE].sort());
+  it('garde-fou : exactement EN_COURS, EN_PAUSE et TERMINE', () => {
+    expect([...ETATS_SAISIE].sort()).toEqual([...PERMIS].sort());
+    expect([...PERMIS, ...REFUSES].sort()).toEqual(
+      Object.values(MatchLiveEtat).sort(),
+    );
   });
 
-  it.each([MatchLiveEtat.EN_PAUSE, MatchLiveEtat.TERMINE])('%s : autorisée', (etat) => {
+  it.each(PERMIS)('%s : autorisée', (etat) => {
     expect(saisieAutorisee(etat)).toBe(true);
     expect(() => assertSaisieAutorisee(etat)).not.toThrow();
   });
 
-  it('EN_COURS : 409 avec le message de la spec', () => {
-    expect(saisieAutorisee(MatchLiveEtat.EN_COURS)).toBe(false);
-    expect(() => assertSaisieAutorisee(MatchLiveEtat.EN_COURS)).toThrow(
-      new ConflictException(MESSAGE_SAISIE_CHRONO),
+  it.each(REFUSES)('%s : 409 avec l’état dans le message', (etat) => {
+    expect(saisieAutorisee(etat)).toBe(false);
+    expect(() => assertSaisieAutorisee(etat)).toThrow(
+      new ConflictException(
+        `Saisie impossible : le match est en état '${etat}'.`,
+      ),
     );
-    expect(MESSAGE_SAISIE_CHRONO).toBe('Chrono en marche : arrête-le pour saisir un but ou une pénalité.');
-  });
-
-  it.each([MatchLiveEtat.PLANIFIE, MatchLiveEtat.ANNONCE])('%s : 409 avec l’état dans le message', (etat) => {
-    let erreur: unknown;
-    try {
-      assertSaisieAutorisee(etat);
-    } catch (e) {
-      erreur = e;
-    }
-    expect(erreur).toBeInstanceOf(ConflictException);
-    expect((erreur as Error).message).toContain(etat);
   });
 });

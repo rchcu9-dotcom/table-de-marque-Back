@@ -73,7 +73,7 @@ describe('EnvoiPushService', () => {
     await m.passer();
     expect(m.client.envoyer).toHaveBeenCalledTimes(2);
     const [premier, second] = m.envois.reserver.mock.calls;
-    expect(premier.slice(1)).toEqual([plus(1), plus(31), TAILLE_LOT]);
+    expect(premier.slice(1)).toEqual([plus(1), plus(31), TAILLE_LOT, 'APPELS']);
     expect(premier[0]).not.toBe(second[0]);
     expect(m.envois.conclure.mock.calls[0][0]).toBe(premier[0]);
   });
@@ -180,18 +180,25 @@ describe('EnvoiPushService', () => {
   describe('pannes de la base', () => {
     const panne = () => new Error('panne');
 
-    it.each([
-      ['la réservation', 'reserver'],
-      ['la lecture des contextes', 'lire'],
-    ] as const)('pendant %s : rien n’est parti, le lot est rendu puis envoyé 5 s plus tard', async (_cas, ou) => {
+    it('brève pendant la réservation : rendu puis réservé de nouveau après 250 ms, sans erreur', async () => {
       const m = monter([makeReserve(1)]);
-      if (ou === 'reserver') m.envois.reserver.mockRejectedValueOnce(panne());
-      else m.contextes.lire.mockRejectedValueOnce(panne());
+      m.envois.reserver.mockRejectedValueOnce(panne());
+      await m.passer();
+      expect(m.envois.liberer.mock.calls).toEqual([[m.envois.reserver.mock.calls[0][0], plus(1)]]);
+      expect(m.client.envoyer).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(250);
+      expect(m.client.envoyer).toHaveBeenCalledTimes(1);
+      expect(erreurs).not.toHaveBeenCalled();
+    });
+
+    it('pendant la lecture des contextes : rien n’est parti, le lot est rendu puis envoyé 5 s plus tard', async () => {
+      const m = monter([makeReserve(1)]);
+      m.contextes.lire.mockRejectedValueOnce(panne());
       await m.passer();
       expect(m.client.envoyer).not.toHaveBeenCalled();
       expect(m.envois.liberer.mock.calls).toEqual([[m.envois.reserver.mock.calls[0][0], plus(1)]]);
 
-      if (ou === 'lire') m.lots.push([makeReserve(1)]);
+      m.lots.push([makeReserve(1)]);
       await jest.advanceTimersByTimeAsync(4_999);
       expect(m.client.envoyer).not.toHaveBeenCalled();
       await jest.advanceTimersByTimeAsync(1);
@@ -238,19 +245,25 @@ describe('EnvoiPushService', () => {
     it('panne longue : reprises de plus en plus espacées, 60 s au plus, puis retour à 5 s', async () => {
       const m = monter();
       m.envois.reserver.mockRejectedValue(panne());
+      /** Chaque passage en panne fait deux essais de réservation, à 250 ms d'écart. */
+      const finirPassage = () => jest.advanceTimersByTimeAsync(250);
       await m.passer();
+      await finirPassage();
       for (const [secondes, passages] of [[5, 2], [10, 3], [20, 4], [40, 5], [60, 6], [60, 7]]) {
         await jest.advanceTimersByTimeAsync(secondes * 1000 - 1);
-        expect(m.envois.reserver).toHaveBeenCalledTimes(passages - 1);
+        expect(m.envois.reserver).toHaveBeenCalledTimes(2 * (passages - 1));
         await jest.advanceTimersByTimeAsync(1);
-        expect(m.envois.reserver).toHaveBeenCalledTimes(passages);
+        await finirPassage();
+        expect(m.envois.reserver).toHaveBeenCalledTimes(2 * passages);
       }
       m.envois.reserver.mockResolvedValueOnce([]);
-      await jest.advanceTimersByTimeAsync(60_000); // réussi
+      await jest.advanceTimersByTimeAsync(60_000); // réussi, au premier essai
+      expect(m.envois.reserver).toHaveBeenCalledTimes(15);
       await jest.advanceTimersByTimeAsync(60_000); // de nouveau en panne
-      expect(m.envois.reserver).toHaveBeenCalledTimes(9);
+      await finirPassage();
+      expect(m.envois.reserver).toHaveBeenCalledTimes(17);
       await jest.advanceTimersByTimeAsync(5_000);
-      expect(m.envois.reserver).toHaveBeenCalledTimes(10);
+      expect(m.envois.reserver).toHaveBeenCalledTimes(18);
     });
 
     it('envoi hors délai : clos sans lire son contexte, même si cette lecture échoue toujours', async () => {
@@ -277,12 +290,12 @@ describe('EnvoiPushService', () => {
     const finir: (() => void)[] = [];
     m.client.envoyer.mockImplementation(() => new Promise((r) => finir.push(() => r({ statut: 201 }))));
     await m.passer();
-    expect(m.client.envoyer).toHaveBeenCalledTimes(LOTS_SIMULTANES);
+    expect(m.client.envoyer).toHaveBeenCalledTimes(LOTS_SIMULTANES.APPELS);
 
     // Le premier lot reste muet, les autres libèrent leur place.
     finir[1]();
     await jest.advanceTimersByTimeAsync(0);
-    expect(m.client.envoyer).toHaveBeenCalledTimes(LOTS_SIMULTANES + 1);
+    expect(m.client.envoyer).toHaveBeenCalledTimes(LOTS_SIMULTANES.APPELS + 1);
     finir[2]();
     finir[3]();
     await jest.advanceTimersByTimeAsync(0);
@@ -296,6 +309,90 @@ describe('EnvoiPushService', () => {
     await jest.advanceTimersByTimeAsync(0);
     expect(m.conclusions()).toHaveLength(6);
     expect(m.envois.prochaineEcheance).toHaveBeenCalledTimes(1);
+  });
+
+  describe('deux voies', () => {
+    const but = (id: number, p: object = {}) => makeReserve(id, { type: 'BUT', activite: 87, ...p });
+    /** Une file de lots par voie. */
+    function monterVoies(lots: Record<'APPELS' | 'ANNONCES', EnvoiReserve[][]>) {
+      const m = monter();
+      m.envois.reserver.mockImplementation((...args: unknown[]) =>
+        Promise.resolve(lots[args[4] as 'APPELS' | 'ANNONCES'].shift() ?? []),
+      );
+      return m;
+    }
+    const laisserFaire = () => jest.advanceTimersByTimeAsync(0);
+
+    it('annonces bloquées par un service push muet : un appel part aussitôt', async () => {
+      const lots = { APPELS: [] as EnvoiReserve[][], ANNONCES: [[but(1)], [but(2)], [but(3)]] };
+      const m = monterVoies(lots);
+      m.client.envoyer.mockImplementation((...args: unknown[]) =>
+        args[4] === 'ANNONCES' ? new Promise(() => {}) : Promise.resolve({ statut: 201 }),
+      );
+      m.service.declencher('ANNONCES');
+      await laisserFaire();
+      expect(m.client.envoyer).toHaveBeenCalledTimes(LOTS_SIMULTANES.ANNONCES);
+
+      lots.APPELS.push([makeReserve(9)]);
+      m.service.declencher('APPELS');
+      await laisserFaire();
+      expect(m.conclusions()).toEqual([[[9], { statut: 'ENVOYE', code: '201', envoyeAt: new Date() }]]);
+    });
+
+    it('au démarrage, les deux voies sont reprises ; les envois interrompus sont clos une seule fois', async () => {
+      const m = monterVoies({ APPELS: [[makeReserve(1)]], ANNONCES: [[but(2)]] });
+      m.service.onApplicationBootstrap();
+      await laisserFaire();
+      expect(m.client.envoyer.mock.calls.map((c) => c[4]).sort()).toEqual(['ANNONCES', 'APPELS']);
+      expect(m.envois.abandonnerInterrompus).toHaveBeenCalledTimes(1);
+      expect(m.envois.prochaineEcheance.mock.calls.flat().sort()).toEqual(['ANNONCES', 'APPELS']);
+    });
+
+    it('les préparations ne se chevauchent jamais, et une panne ne bloque pas l’autre voie', async () => {
+      const m = monterVoies({ APPELS: [[makeReserve(1)]], ANNONCES: [] });
+      let enCours = 0;
+      let max = 0;
+      const lots: Record<string, EnvoiReserve[][]> = { APPELS: [[makeReserve(1)]] };
+      m.envois.reserver.mockImplementation(async (...args: unknown[]) => {
+        max = Math.max(max, ++enCours);
+        await new Promise((r) => setTimeout(r, 10));
+        enCours--;
+        if (args[4] === 'ANNONCES') throw new Error('panne');
+        return lots.APPELS.shift() ?? [];
+      });
+      m.service.declencher('ANNONCES');
+      m.service.declencher('APPELS');
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(max).toBe(1);
+      expect(m.client.envoyer).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['premier essai : envoyé', 1, true, 'ENVOYE', '201'],
+      ['nouvel essai, dépassé par un but plus récent : abandonné', 2, true, 'ANNULE', 'DEPASSE'],
+      ['nouvel essai du dernier but : envoyé', 2, false, 'ENVOYE', '201'],
+    ])('but, %s', async (_cas, tentatives, depasse, statut, code) => {
+      const m = monterVoies({ APPELS: [], ANNONCES: [[but(1, { tentatives })]] });
+      m.contextes.lire.mockImplementation((e: object) => Promise.resolve({ ...e, depasse }));
+      m.service.declencher('ANNONCES');
+      await laisserFaire();
+      expect(m.conclusions()).toEqual([[[1], expect.objectContaining({ statut, code })]]);
+      expect(m.client.envoyer).toHaveBeenCalledTimes(statut === 'ENVOYE' ? 1 : 0);
+    });
+
+    it('même repas prévu à deux heures : deux contextes, seule la bonne heure part', async () => {
+      const repas = (id: number, appelAt: Date) => makeReserve(id, { type: 'REPAS', activite: 40, appelAt });
+      const m = monterVoies({ APPELS: [], ANNONCES: [[repas(1, plus(0)), repas(2, plus(-60))]] });
+      m.contextes.lire.mockImplementation((e: { appelAt: Date }) =>
+        Promise.resolve(e.appelAt.getTime() === T0 ? { ...e, equipeNom: 'Rennes', heure: '12:15' } : null),
+      );
+      m.service.declencher('ANNONCES');
+      await laisserFaire();
+      expect(m.conclusions()).toEqual([
+        [[1], expect.objectContaining({ statut: 'ENVOYE' })],
+        [[2], { statut: 'ANNULE', code: 'APPEL_ANNULE' }],
+      ]);
+    });
   });
 
   it('fonction inactive : rien n’est réservé', async () => {

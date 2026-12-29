@@ -4,8 +4,8 @@ import { assertEvenementDuMatch, chargerMatchSaisissable } from './match-saisiss
 import { makeMatchLive, makeMatchLiveRepo } from '../use-cases/__fixtures__/match-live.fixtures';
 
 describe('chargerMatchSaisissable', () => {
-  it('renvoie le match live s’il est saisissable', async () => {
-    const ml = makeMatchLive({ etat: MatchLiveEtat.EN_PAUSE });
+  it.each([MatchLiveEtat.EN_COURS, MatchLiveEtat.EN_PAUSE])('%s : renvoie le match live', async (etat) => {
+    const ml = makeMatchLive({ etat });
     const repo = makeMatchLiveRepo({ findByNumMatch: jest.fn().mockResolvedValue(ml) });
     await expect(chargerMatchSaisissable(repo as any, 1)).resolves.toBe(ml);
   });
@@ -17,7 +17,7 @@ describe('chargerMatchSaisissable', () => {
 
   it('409 si l’état ne permet pas la saisie', async () => {
     const repo = makeMatchLiveRepo({
-      findByNumMatch: jest.fn().mockResolvedValue(makeMatchLive({ etat: MatchLiveEtat.EN_COURS })),
+      findByNumMatch: jest.fn().mockResolvedValue(makeMatchLive({ etat: MatchLiveEtat.VALIDE })),
     });
     await expect(chargerMatchSaisissable(repo as any, 1)).rejects.toThrow(ConflictException);
   });

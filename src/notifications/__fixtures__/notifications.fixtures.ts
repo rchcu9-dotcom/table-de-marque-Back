@@ -65,6 +65,7 @@ export function makeReserve(
       type: 'VESTIAIRE',
       activite: 12,
       appelAt: PENDANT,
+      tentatives: 1,
       ...envoi,
     },
     abonnement: abonnement && {

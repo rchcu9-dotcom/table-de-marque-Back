@@ -24,7 +24,7 @@ function makeUseCase(
 }
 
 describe('SupprimerPenaliteUseCase', () => {
-  it.each([MatchLiveEtat.EN_PAUSE, MatchLiveEtat.TERMINE])('%s : supprime et émet match-live', async (etat) => {
+  it.each([MatchLiveEtat.EN_COURS, MatchLiveEtat.EN_PAUSE, MatchLiveEtat.TERMINE])('%s : supprime et émet match-live', async (etat) => {
     const { useCase, matchPenaliteRepo, streamService } = makeUseCase(etat);
 
     await useCase.execute(1, 8);
@@ -35,7 +35,7 @@ describe('SupprimerPenaliteUseCase', () => {
     );
   });
 
-  it.each([MatchLiveEtat.EN_COURS, MatchLiveEtat.ANNONCE, MatchLiveEtat.PLANIFIE])('%s → 409', async (etat) => {
+  it.each([MatchLiveEtat.PLANIFIE, MatchLiveEtat.ANNONCE, MatchLiveEtat.VALIDE])('%s → 409', async (etat) => {
     const { useCase, matchPenaliteRepo } = makeUseCase(etat);
     await expect(useCase.execute(1, 8)).rejects.toThrow(ConflictException);
     expect(matchPenaliteRepo.delete).not.toHaveBeenCalled();
