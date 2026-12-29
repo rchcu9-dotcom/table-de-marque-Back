@@ -21,6 +21,14 @@ import {
   RattachementRow,
 } from './rattachement-groupe.mapping';
 import { lireSiTablePresente } from './table-absente';
+import { statutDepuisLive } from '@/domain/match/services/statut-live';
+
+type MatchLiveRow = {
+  numMatch: number;
+  etat: string;
+  score1Cache: number;
+  score2Cache: number;
+};
 
 @Injectable()
 export class MySqlMatchRepository implements MatchRepository {
@@ -45,7 +53,7 @@ export class MySqlMatchRepository implements MatchRepository {
   }
 
   async findAll(): Promise<Match[]> {
-    const [matchRows, equipeRows, joueurRows, rattachements] =
+    const [matchRows, equipeRows, joueurRows, rattachements, liveByNumMatch] =
       await Promise.all([
         this.prisma.$queryRaw<TaMatchRow[]>`
         SELECT NUM_MATCH, MATCH_CASE, EQUIPE1, EQUIPE2, EQUIPE_ID1, EQUIPE_ID2,
@@ -68,6 +76,7 @@ export class MySqlMatchRepository implements MatchRepository {
         FROM ta_joueurs
       `,
         this.lireRattachements(),
+        this.lireMatchsLive(),
       ]);
 
     const equipeById = new Map<number, TaEquipeRow>();
@@ -93,12 +102,18 @@ export class MySqlMatchRepository implements MatchRepository {
       const surface =
         SURFACE_BY_COMPETITION[competitionType] ??
         SURFACE_BY_COMPETITION['5v5'];
-      const status =
-        competitionType === '3v3'
+      // La table de marque fait foi ; sans ligne match_live (données héritées),
+      // on garde l'horaire en 3v3 et TA_MATCHS.ETAT en 5v5.
+      const live = liveByNumMatch.get(row.NUM_MATCH) ?? null;
+      const status = live
+        ? statutDepuisLive(live.etat)
+        : competitionType === '3v3'
           ? this.enrichment.mapStatusFromSchedule(matchDate, 30)
           : this.enrichment.mapStatus(row.ETAT);
-      const scoreA = status === 'planned' ? null : (row.SCORE1 ?? null);
-      const scoreB = status === 'planned' ? null : (row.SCORE2 ?? null);
+      const score1 = live ? live.score1Cache : row.SCORE1;
+      const score2 = live ? live.score2Cache : row.SCORE2;
+      const scoreA = status === 'planned' ? null : (score1 ?? null);
+      const scoreB = status === 'planned' ? null : (score2 ?? null);
 
       let dbLikePouleCode: string | null = null;
       if (competitionType === '5v5' && jour === 'J1') {
@@ -187,6 +202,27 @@ export class MySqlMatchRepository implements MatchRepository {
           `,
         ),
       new Map<number, Rattachement>(),
+    );
+  }
+
+  /** États et scores saisis à la table de marque ; table absente ⇒ données héritées seules. */
+  private lireMatchsLive(): Promise<Map<number, MatchLiveRow>> {
+    return lireSiTablePresente(
+      'match_live',
+      async () => {
+        const rows = await this.prisma.matchLive.findMany({
+          select: {
+            numMatch: true,
+            etat: true,
+            score1Cache: true,
+            score2Cache: true,
+          },
+        });
+        return new Map<number, MatchLiveRow>(
+          rows.map((row) => [row.numMatch, row]),
+        );
+      },
+      new Map<number, MatchLiveRow>(),
     );
   }
 

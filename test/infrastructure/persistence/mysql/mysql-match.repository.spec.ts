@@ -56,13 +56,18 @@ const equipeRows: TaEquipeRow[] = [
 ];
 
 describe('MySqlMatchRepository', () => {
+  const matchLiveFindMany = jest.fn();
+  beforeEach(() => {
+    matchLiveFindMany.mockReset().mockResolvedValue([]);
+  });
+
   const buildRepo = (rows: TaMatchRow[], playerRows: TaJoueurChallengeRow[] = []) => {
     const queryRaw = jest
       .fn()
       .mockResolvedValueOnce(rows)
       .mockResolvedValueOnce(equipeRows)
       .mockResolvedValueOnce(playerRows);
-    const prisma = { $queryRaw: queryRaw } as unknown as PrismaService;
+    const prisma = { $queryRaw: queryRaw, matchLive: { findMany: matchLiveFindMany } } as unknown as PrismaService;
     return {
       repo: new MySqlMatchRepository(prisma, new MatchEnrichmentService()),
       queryRaw,
@@ -237,6 +242,83 @@ describe('MySqlMatchRepository', () => {
     });
   });
 
+  describe('état saisi à la table de marque (match_live)', () => {
+    const live = (etat: string, numMatch = 1) => ({
+      numMatch,
+      etat,
+      score1Cache: 2,
+      score2Cache: 3,
+    });
+    const lire = async (row: Partial<TaMatchRow>) => {
+      const { repo } = buildRepo([matchRow(row)]);
+      const m = (await repo.findAll()).find(
+        (x) => x.id === String(row.NUM_MATCH ?? 1),
+      );
+      return { status: m?.status, scoreA: m?.scoreA, scoreB: m?.scoreB };
+    };
+    const nonSaisi = { ETAT: '', SCORE1: null, SCORE2: null };
+
+    it.each(['EN_COURS', 'EN_PAUSE', 'TERMINE'])(
+      '%s : en cours avec le score live, bien que TA_MATCHS.ETAT soit vide',
+      async (etat) => {
+        matchLiveFindMany.mockResolvedValue([live(etat)]);
+        expect(await lire(nonSaisi)).toEqual({
+          status: 'ongoing',
+          scoreA: 2,
+          scoreB: 3,
+        });
+      },
+    );
+
+    it.each(['PLANIFIE', 'ANNONCE'])('%s : à venir, sans score', async (etat) => {
+      matchLiveFindMany.mockResolvedValue([live(etat)]);
+      expect(await lire(nonSaisi)).toEqual({
+        status: 'planned',
+        scoreA: null,
+        scoreB: null,
+      });
+    });
+
+    it('VALIDE : terminé avec son score', async () => {
+      matchLiveFindMany.mockResolvedValue([live('VALIDE')]);
+      expect(await lire({ ETAT: 'x', SCORE1: 2, SCORE2: 3 })).toEqual({
+        status: 'finished',
+        scoreA: 2,
+        scoreB: 3,
+      });
+    });
+
+    it.each([
+      ['c', 'ongoing'],
+      ['x', 'finished'],
+    ])("sans ligne match_live, ETAT '%s' fait foi (%s)", async (ETAT, status) => {
+      matchLiveFindMany.mockResolvedValue([live('EN_COURS', 99)]);
+      expect(await lire({ ETAT })).toEqual({ status, scoreA: 1, scoreB: 0 });
+    });
+
+    it("3v3 : l'état live prime sur l'horaire", async () => {
+      matchLiveFindMany.mockResolvedValue([live('EN_COURS', 101)]);
+      // Horaire passé depuis longtemps : sans ligne live, le match serait « terminé ».
+      expect(
+        await lire({ NUM_MATCH: 101, DATEHEURE_SQL: '2020-05-23 09:00:00' }),
+      ).toEqual({ status: 'ongoing', scoreA: 2, scoreB: 3 });
+    });
+
+    it('table match_live absente : repli sur TA_MATCHS', async () => {
+      matchLiveFindMany.mockRejectedValue(
+        Object.assign(new Error('The table `match_live` does not exist'), {
+          code: 'P2021',
+        }),
+      );
+      expect((await lire({ ETAT: 'c' })).status).toBe('ongoing');
+    });
+
+    it('une autre erreur de lecture est propagée', async () => {
+      matchLiveFindMany.mockRejectedValue(new Error('connexion perdue'));
+      await expect(lire({})).rejects.toThrow('connexion perdue');
+    });
+  });
+
   it('computes challenge status from players attempts', async () => {
     const nowSpy = jest
       .spyOn(Date, 'now')
@@ -263,7 +345,7 @@ describe('MySqlMatchRepository', () => {
         },
       ] satisfies TaJoueurChallengeRow[]);
 
-    const prisma = { $queryRaw: queryRaw } as unknown as PrismaService;
+    const prisma = { $queryRaw: queryRaw, matchLive: { findMany: matchLiveFindMany } } as unknown as PrismaService;
     const repo = new MySqlMatchRepository(prisma, new MatchEnrichmentService());
 
     const result = await repo.findAll();
@@ -306,7 +388,7 @@ describe('MySqlMatchRepository', () => {
         { ID: 3, EQUIPE_ID: 21, POSITION: 'A', ...blank, TIME_VITESSE: 7000, TIME_SLALOM: 20000, TIR1: 0, TIR2: 0, TIR3: 0 },
         { ID: 4, EQUIPE_ID: 21, POSITION: 'G', ...blank, GARDIEN_TIME_VITESSE: 8000, GARDIEN_TIME_ATELIER: 30000 },
       ]);
-    const prisma = { $queryRaw: queryRaw } as unknown as PrismaService;
+    const prisma = { $queryRaw: queryRaw, matchLive: { findMany: matchLiveFindMany } } as unknown as PrismaService;
     const repo = new MySqlMatchRepository(prisma, new MatchEnrichmentService());
 
     const result = await repo.findAll();

@@ -35,6 +35,7 @@ import { InMemoryChallengeGardienJ3Repository } from './memory/in-memory-challen
 import { InMemoryChallengeJ1MomentumRepository } from './memory/in-memory-challenge-j1-momentum.repository';
 import { MatchCacheService } from './match-cache.service';
 import { MatchPollingService } from '@/hooks/match-polling.service';
+import { MatchLiveRefreshListener } from '@/hooks/match-live-refresh.listener';
 import { MatchStreamService } from '@/hooks/match-stream.service';
 import { PrismaService } from './mysql/prisma.service';
 import { PrismaModule } from './mysql/prisma.module';
@@ -340,6 +341,7 @@ const challengeJ1MomentumPersistenceProvider = {
     MatchCacheService,
     cachedMatchRepositoryProvider,
     MatchPollingService,
+    MatchLiveRefreshListener,
     ClassementPouleEngine,
     equipeLegacyPersistenceProvider,
     equipePersistenceProvider,

@@ -18,7 +18,10 @@ function prisma(...jeux: unknown[][]): PrismaService {
   const queryRaw = jest.fn();
   for (const jeu of jeux) queryRaw.mockResolvedValueOnce(jeu);
   queryRaw.mockResolvedValue([]);
-  return { $queryRaw: queryRaw } as unknown as PrismaService;
+  return {
+    $queryRaw: queryRaw,
+    matchLive: { findMany: jest.fn().mockResolvedValue([]) },
+  } as unknown as PrismaService;
 }
 
 describe('Pages publiques — nom court et logo depuis ta_equipes.EQUIPE', () => {

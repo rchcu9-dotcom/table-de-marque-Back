@@ -24,6 +24,7 @@ export class MatchCacheService implements MatchRepository {
   private lastUpdated?: number;
   private readonly logger = new Logger(MatchCacheService.name);
   private refreshPromise?: Promise<RefreshDiff>;
+  private relecturePromise?: Promise<RefreshDiff>;
 
   constructor(
     @Inject(MATCH_REPOSITORY_SOURCE)
@@ -72,6 +73,24 @@ export class MatchCacheService implements MatchRepository {
       this.refreshPromise = undefined;
     });
     return this.refreshPromise;
+  }
+
+  /**
+   * Relecture après une écriture en base. Une lecture déjà lancée a pu partir avant
+   * l'écriture : on attend sa fin puis on relit. Les appels d'une rafale sont regroupés.
+   */
+  refreshApresEcriture(): Promise<RefreshDiff> {
+    if (!this.relecturePromise) {
+      const enCours: Promise<unknown> =
+        this.refreshPromise ?? Promise.resolve();
+      this.relecturePromise = enCours
+        .catch(() => undefined)
+        .then(() => {
+          this.relecturePromise = undefined;
+          return this.refresh();
+        });
+    }
+    return this.relecturePromise;
   }
 
   getMetadata() {
